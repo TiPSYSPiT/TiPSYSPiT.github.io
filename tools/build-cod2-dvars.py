@@ -3,9 +3,12 @@
     python tools/build-cod2-dvars.py --cod2 C:\\Games\\CoD2 --cod2x C:\\path\\to\\CoD2x --zpam C:\\path\\to\\zpam3
         [--cod2rev C:\\path\\to\\cod2x-server]
 
-Python 3.10+, standard library only. Writes js/cod2/dvars-data.js (or --out):
-window.COD2_DVARS, one entry per dvar; js/cod2/dvars-proof.json (or
---proof-out): where each dvar was found; and prints a summary.
+The published data was built with:
+    --cod2 C:/Claude/cod2 --cod2x C:/Claude/cod2x --zpam C:/Claude/cod2-zpam3 --cod2rev C:/Claude/cod2x-server
+
+Python 3.10+, standard library only (plus cod2_binreg.py next to this file). Writes
+js/cod2/dvars-data.js (or --out): window.COD2_DVARS, one entry per dvar; js/cod2/dvars-proof.json
+(or --proof-out): where each dvar was found; and prints a summary.
 
 --cod2rev adds the CoD2rev server (a reverse-engineered CoD2 dedicated server
 with CoD2x support): its own dvars, and the source tag on the others. It is a
@@ -19,28 +22,39 @@ it, or its name as a whole string in a CoD2 binary.
 Sources and what each one gives:
 
 stock CoD2 1.3
-  CoD2MP_s.exe       the registrations, read from CoD2x's decompile of this
-                     executable (<cod2x>/src/other/CoD2MP_s.c): type,
-                     default, min, max, flags. Strings, enum lists and
-                     anything else the decompile names by address are read
-                     from the executable itself.
+  CoD2MP_s.exe       the client's registrations: CoD2x's decompile of it
+                     (<cod2x>/src/other/CoD2MP_s.c), and its machine code
+                     emulated (cod2_binreg.py), which also reads arguments
+                     held in registers: type, default, min, max, flags.
   gfx_d3d_mp_x86_s.dll
-                     the renderer's registrations, read straight from its
-                     machine code: the DLL calls the engine's register
-                     functions through a pointer table with the arguments
-                     pushed as constants.
+                     the renderer's registrations, emulated the same way. It
+                     registers some engine dvars again; the engine ORs the
+                     flags of every registration (Dvar_Reregister), so they
+                     count: on a client the renderer makes sv_cheats and
+                     r_fullscreen read-only when it starts (after the
+                     configs ran).
+  cod2_lnxded        the stock Linux dedicated server (<cod2x>/bin/linux),
+                     emulated: the dvars only a server registers (arch,
+                     username, ttycon, ...), and the server's own default or
+                     range where they differ from the client's (a note).
   cvarlist dump      <cod2x>/src/other/cvars.xlsx, a "cvarlist" of a running
                      game. Only a cross-check of the cheat flag, and a name
                      only it knows is kept only if a CoD2 binary has that
-                     name as a string. Its values are the values at the
+                     name as a whole string. Its values are the values at the
                      time, not defaults, so they are not used.
   main/*.iwd         multiplayer menus (ui_mp), scripts (maps/mp) and configs:
                      the names of the dvars they use; default_mp.cfg also
                      gives the default of dvars the engine does not register.
-CoD2x               Dvar_Register* calls in <cod2x>/src, and its menu.
+CoD2x               Dvar_Register* calls in <cod2x>/src (also the ones in a loop,
+                     sv_wallbang_surface_<type>, and flags that depend on the
+                     side: g_competitive), its menu, and the stock dvars it
+                     patches in the binaries (flags, default, min, max: the
+                     patch_int32 / patch_float calls and their comments). The
+                     source's version (version.h, test or release) is noted.
 zPAM                registerCvar / registerCvarEx and [[var]](...) calls in
-                     <zpam>/source (type, default, min, max, comment), and the
-                     names its scripts, menus and config read or set.
+                     <zpam>/source (type, default, min, max, comment), the
+                     names its scripts, menus and config read or set, and the
+                     names its loops build ("scr_streamer_text" + i, i = 1..4).
 
 What does not count as proof: a piece of a name a menu macro glues together
 ("ui_x_line_" line_id "_team"); script code in /# #/ blocks, in comments or in
@@ -50,7 +64,9 @@ the game runs only in special cases (safe mode, first start, server_*.cfg).
 
 Nothing is guessed: a field the source does not state stays empty. The cheat
 flag comes only from the registration flags (DVAR_CHEAT = 0x80, as CoD2x's
-cod2_dvars.h defines it).
+cod2_dvars.h defines it). A dvar nothing registers (neither the stock binaries,
+CoD2x nor CoD2rev) is created at run time by set, a script or a menu: it has no
+flags and cannot be cheat protected ("Script").
 """
 
 import argparse
@@ -551,6 +567,95 @@ def gfx_record(kind, a, pe):
     return rec
 
 
+# ---------- stock: the binaries' machine code (cod2_binreg.py) ----------
+
+def binary_record(r):
+    """A register call as the data writes it."""
+    rec = {"type": r.get("type")}
+    t = r.get("type")
+    d = r.get("default")
+    if t == "float":
+        rec.update(default=num(d), min=num(r.get("min")), max=num(r.get("max")))
+    elif t == "int":
+        rec.update(default=d, min=num(r.get("min")), max=num(r.get("max")))
+    elif t in ("color", "vec2", "vec3", "vec4"):
+        rec["default"] = None if not d or None in d else " ".join(str(num(x)) for x in d)
+        if t != "color":
+            rec.update(min=num(r.get("min")), max=num(r.get("max")))
+    else:
+        rec["default"] = d
+    if t == "enum":
+        rec["values"] = r.get("values")
+    return {k: v for k, v in rec.items() if v is not None}
+
+
+def stock_binaries(store, exe_path, gfx_path, lnx_path):
+    """The client, the renderer and the Linux dedicated server, emulated.
+
+    Client and renderer: what the decompile and the constant pushes miss (arguments in registers:
+    r_mode; the default of a RegisterNew bool), and the flags of all registrations ORed, as the
+    engine does when a dvar is registered again (the renderer adds DVAR_ROM to sv_cheats and
+    r_fullscreen). Server: the dvars only it registers, and its own default / range (a note)."""
+    import cod2_binreg as br
+    stats = OrderedDict([("client", 0), ("renderer", 0), ("server", 0), ("filled", []), ("flags ORed", []),
+                         ("server only", [])])
+
+    def grouped(path, funcs):
+        out = OrderedDict()
+        for r in br.registrations(open(path, "rb").read(), funcs)[0]:
+            if r.get("name"):
+                out.setdefault(r["name"].lower(), []).append(r)
+        return out
+
+    def merged(lst):
+        real = [r for r in lst if r.get("flags") is None or not r["flags"] & 0x4000] or lst
+        flags = None
+        for r in real:
+            if r.get("flags") is not None:
+                flags = (flags or 0) | r["flags"]
+        return next((r for r in real if r.get("type")), real[0]), flags, real
+
+    client = grouped(exe_path, br.WINDOWS)
+    renderer = grouped(gfx_path, br.RENDERER)
+    stats["client"], stats["renderer"] = len(client), len(renderer)
+    for side, groups, path in (("exe", client, exe_path), ("gfx", renderer, gfx_path)):
+        for key, lst in groups.items():
+            typed, flags, real = merged(lst)
+            e = store.items.get(key)
+            before = dict(e["src"].get("stock", {})) if e else {}
+            store.add("stock", typed["name"], reg=side,
+                      proof=[("registration", rel(path), "call at 0x%X" % r["va"]) for r in real],
+                      **binary_record(typed))
+            src = store.items[key]["src"]["stock"]
+            if any(src.get(k) != before.get(k) for k in ("type", "default", "min", "max", "values")) and before:
+                stats["filled"].append(typed["name"])
+            src[side + "Flags"] = flags
+    for key, e in store.items.items():
+        src = e["src"].get("stock", {})
+        if src.get("exeFlags") is None and src.get("gfxFlags") is None:
+            continue
+        flags = (src.get("exeFlags") or 0) | (src.get("gfxFlags") or 0)
+        if src.get("flags") != flags:
+            stats["flags ORed"].append("%s %s -> 0x%X" % (e["name"], "-" if src.get("flags") is None else
+                                                            "0x%X" % src["flags"], flags))
+        src["flags"] = flags
+    server = grouped(lnx_path, br.LINUX)
+    stats["server"] = len(server)
+    for key, lst in server.items():
+        typed, flags, real = merged(lst)
+        proof = [("registration", rel(lnx_path), "call at 0x%X" % r["va"]) for r in real]
+        e = store.items.get(key)
+        if e is None or not e["src"].get("stock", {}).get("reg"):
+            store.add("stock", typed["name"], reg="server", flags=flags, proof=proof, **binary_record(typed))
+            stats["server only"].append(typed["name"])
+        else:
+            store.add("stock", typed["name"], proof=proof)
+            rec = binary_record(typed)
+            e["src"]["stock"]["server"] = {k: rec[k] for k in ("default", "min", "max") if k in rec}
+            e["src"]["stock"]["serverFlags"] = flags
+    return stats
+
+
 # ---------- stock: cvarlist dump ----------
 
 def read_dump(path):
@@ -591,6 +696,8 @@ MENU_RES = [
     r'dvar|cvar)\b\s*"(' + NAME_RE + r')"',
     r'\b(?:setfromdvar|openmenuondvar|openmenuondvarnot|setdvar|setcvar)\b\s+"?(' + NAME_RE + r')"?',
     r'\b(?:exec|uiscript)\s+"[^"]*?\b(?:seta?|sets|setu|toggle)\s+(' + NAME_RE + r')',
+    # an item's own dvar written without quotes: dvar ui_cdkeyvalid (cdkey.menu)
+    r'(?m)^\s*(?:dvar|cvar)\s+(' + NAME_RE + r')\s*$',
 ]
 
 
@@ -606,7 +713,7 @@ def menu_text(text):
 # A quoted name followed by "+" is only the start of a name built at run time.
 GSC_RES = [
     r'\b(?:getCvar|getCvarInt|getCvarFloat|setCvar|setCvarIfChanged|setCvarQuiet|setClientCvar|'
-    r'setClientCvarIfChanged|makeCvarServerInfo|addCvarToChange)\s*\(\s*"(' + NAME_RE + r')"(?!\s*\+)',
+    r'setClientCvarIfChanged|setClientCvar2|makeCvarServerInfo|addCvarToChange)\s*\(\s*"(' + NAME_RE + r')"(?!\s*\+)',
 ]
 CFG_RE = re.compile(r'^\s*(?:seta|sets|setu|set|setcvar)\s+(' + NAME_RE + r')\s*(.*?)\s*$', re.I | re.M)
 
@@ -770,6 +877,85 @@ def cod2x_value(tok, defines):
     return None
 
 
+def side_flags(expr, defines):
+    """(client flags, server flags, condition) when the flags hold a local variable set as
+    "(dedicated->value.integer == 0) ? A : B": A where the game is not a dedicated server."""
+    for tok in re.findall(r"[a-z_][A-Za-z0-9_]*", expr):
+        m = re.fullmatch(r"\s*\(?\s*(dedicated->value\.integer\s*==\s*0)\s*\)?\s*\?\s*([^:]+):\s*(.+)",
+                         defines.get(tok, ""))
+        if not m:
+            continue
+        both = []
+        for branch in (m.group(2), m.group(3)):
+            sets = cod2x_flag_sets(expr.replace(tok, "(" + branch + ")"), defines)
+            if not sets or len(sets) != 1:
+                return None
+            both.append(next(iter(sets)))
+        return both[0], both[1], m.group(1)
+    return None
+
+
+def cod2x_loop_registrations(store, t, defines, label, source):
+    """Dvars registered in a loop over a table:
+         snprintf(names[i], ..., "sv_wallbang_surface_%s", wallbang_surfaces[i].name);
+         ... = Dvar_RegisterFloat(names[i], wallbang_surfaces[i].depthScale, 0, 10, flags);
+    with the table written as { "name", value }, ... and its struct's fields named."""
+    count = 0
+    for m in re.finditer(r'snprintf\(\s*(\w+)\[(\w+)\][^"]*"(\w*)%s(\w*)"\s*,\s*(\w+)\[\2\]\.(\w+)\s*\)', t):
+        names, var, pre, post, table, field = m.groups()
+        reg = re.compile(r"\bDvar_Register(Bool|Int|Float|String)\s*\(\s*" + re.escape(names) + r"\[" + var + r"\]\s*,")
+        r = reg.search(t, m.end())
+        decl = re.search(r"struct\s*\{([^}]*)\}\s*" + re.escape(table) + r"\s*\[[^\]]*\]\s*=\s*\{(.*?)\};", t, re.S)
+        if not r or not decl:
+            continue
+        fields = [f.split()[-1].strip("*") for f in decl.group(1).split(";") if f.strip()]
+        args_text, end = call_args(t, t.index("(", r.start()))
+        a = split_args(args_text)
+        kind = r.group(1).lower()
+        flags, cheat = cod2x_flags(a[-1], defines)
+        ref = ("registration", label, "line %d" % line_of(t, r.start()))
+        for row in re.findall(r"\{([^{}]*)\}", decl.group(2)):
+            vals = [v.strip() for v in split_args(row)]
+            if len(vals) != len(fields):
+                continue
+            row_of = dict(zip(fields, vals))
+            if field not in row_of or not row_of[field].startswith('"'):
+                continue
+            name = pre + row_of[field][1:-1] + post
+
+            def arg(x):
+                fm = re.fullmatch(re.escape(table) + r"\[" + var + r"\]\.(\w+)", x.strip())
+                return cod2x_value(row_of[fm.group(1)], defines) if fm and fm.group(1) in row_of else cod2x_value(x, defines)
+            rec = {"reg": source, "type": kind, "flags": flags, "cheat": cheat, "default": arg(a[1]),
+                   "comment": 'Generated name: "%s" + %s[i].%s for every entry of %s.' % (pre, table, field, table)}
+            if kind in ("int", "float") and len(a) == 5:
+                rec.update(min=arg(a[2]), max=arg(a[3]))
+            store.add(source, name, proof=ref, **rec)
+            count += 1
+    return count
+
+
+def release_text(t):
+    """The source as a release build sees it: the #if DEBUG / #ifdef DEBUG / #ifdef _DEBUG branches
+    blanked (their #else kept), line numbers unchanged."""
+    out, stack = [], []
+    for line in t.split("\n"):
+        m = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)", line)
+        if m:
+            kind, cond = m.group(1), m.group(2).strip()
+            if kind in ("if", "ifdef", "ifndef"):
+                debug = re.fullmatch(r"\(?\s*_?DEBUG\s*\)?|defined\s*\(?\s*_?DEBUG\s*\)?", cond) is not None
+                stack.append(("debug" if kind != "ifndef" else "release") if debug else "other")
+            elif kind in ("else", "elif") and stack:
+                stack[-1] = {"debug": "release", "release": "debug"}.get(stack[-1], stack[-1])
+            elif kind == "endif" and stack:
+                stack.pop()
+            out.append(line)
+            continue
+        out.append("" if "debug" in stack else line)
+    return "\n".join(out)
+
+
 def cod2x_source(store, root, source="cod2x"):
     """Dvar_Register* calls in <root>/src; source "cod2x", or "cod2rev" for the CoD2rev server
     (the same calls, without CoD2x's menus)."""
@@ -778,15 +964,26 @@ def cod2x_source(store, root, source="cod2x"):
              if p.endswith((".cpp", ".h", ".c")) and os.sep + "other" + os.sep not in p]
     defines = {}
     for p in files:
-        t = open(p, encoding="utf-8", errors="replace").read()
+        t = release_text(open(p, encoding="utf-8", errors="replace").read())
         for m in re.finditer(r"#define\s+([A-Z_][A-Z0-9_]*)\s+([^\n/]+)", t):
             defines.setdefault(m.group(1), m.group(2).strip())
-        # local flag variables such as "dvarFlags_e nowrite = DVAR_NOWRITE;"
+    # local flag variables such as "dvarFlags_e nowrite = DVAR_NOWRITE;": the file's own first (three
+    # files each have a "flags" of their own), then any other file's
+    local = {}
+    for p in files:
+        t = release_text(open(p, encoding="utf-8", errors="replace").read())
+        local[p] = {}
         for m in re.finditer(r"dvarFlags_e\s+([a-z_][A-Za-z0-9_]*)\s*=\s*([^;]+);", t):
-            defines.setdefault(m.group(1), m.group(2))
+            local[p].setdefault(m.group(1), m.group(2))
+    shared = dict(defines)
+    for p in files:
+        for k, v in local[p].items():
+            shared.setdefault(k, v)
     count = 0
     for p in files:
-        t = open(p, encoding="utf-8", errors="replace").read()
+        t = release_text(open(p, encoding="utf-8", errors="replace").read())
+        defines = dict(shared)
+        defines.update(local[p])
         for m in re.finditer(r"\bDvar_Register(Bool|Int|Float|String|Enum|Vec2|Vec3|Vec4|Color)\s*\(", t):
             line_start = t.rfind("\n", 0, m.start()) + 1
             if t[line_start:m.start()].strip().startswith("//") or "inline dvar_t*" in t[line_start:m.start()]:
@@ -801,6 +998,11 @@ def cod2x_source(store, root, source="cod2x"):
             kind = m.group(1).lower()
             flags, cheat = cod2x_flags(a[-1], defines)
             rec = {"reg": source, "type": kind, "flags": flags, "cheat": cheat}
+            if flags is None:
+                side = side_flags(a[-1], defines)
+                if side:
+                    # g_competitive: DVAR_NOWRITE only where the game is not a dedicated server
+                    rec["flags"], rec["cheat"], rec["flagsIf"] = side[0], bool(side[0] & DVAR_CHEAT), side
             if kind in ("bool", "string") and len(a) == 3:
                 rec["default"] = cod2x_value(a[1], defines)
             elif kind in ("int", "float") and len(a) == 5:
@@ -822,6 +1024,7 @@ def cod2x_source(store, root, source="cod2x"):
                 rec["comment"] = cm.group(1).strip()
             store.add(source, name, proof=("registration", rel(p), "line %d" % line_of(t, m.start())), **rec)
             count += 1
+        count += cod2x_loop_registrations(store, t, defines, rel(p), source)
     if source != "cod2x":
         return count
     menu = os.path.join(src, "embedded", "iw_CoD2x_01", "ui_mp")
@@ -906,6 +1109,41 @@ def blank_spans(text, spans):
     return text
 
 
+LOOP_RE = re.compile(r"for\s*\(\s*(\w+)\s*=\s*(\d+)\s*;\s*\1\s*(<=?)\s*(\d+)\s*;[^)]*\)")
+LOOP_CALL = re.compile(r'\b(?:getCvar|getCvarInt|getCvarFloat|setCvar|setClientCvar|setClientCvar2|'
+                       r'setClientCvarIfChanged|setCvarIfChanged)\s*\(\s*"(' + NAME_RE + r')"\s*\+\s*(\w+)\s*'
+                       r'(?:\+\s*"(\w*)"\s*)?[,)]', re.I)
+
+
+def loop_names(store, source, text, label):
+    """Names a loop with constant bounds builds: for (i = 1; i <= 4; i++) getCvar("scr_streamer_text" + i).
+    Every index is listed, marked as generated."""
+    count = 0
+    for m in LOOP_RE.finditer(text):
+        var, lo, op, hi = m.group(1), int(m.group(2)), m.group(3), int(m.group(4))
+        last = hi if op == "<=" else hi - 1
+        if last - lo > 64:
+            continue
+        # the loop's body: the next block in braces
+        i = text.find("{", m.end())
+        if i < 0 or text[m.end():i].strip():
+            continue
+        depth, j = 1, i + 1
+        while j < len(text) and depth:
+            depth += {"{": 1, "}": -1}.get(text[j], 0)
+            j += 1
+        for c in LOOP_CALL.finditer(text[i:j]):
+            if c.group(2) != var:
+                continue
+            for k in range(lo, last + 1):
+                name = c.group(1) + str(k) + (c.group(3) or "")
+                store.add(source, name, seen="gsc", generated='Generated name: "%s" + %s%s, %s = %d to %d.' % (
+                    c.group(1), var, (' + "%s"' % c.group(3)) if c.group(3) else "", var, lo, last),
+                    proof=("script", label, "line %d" % line_of(text, i + c.start())))
+                count += 1
+    return count
+
+
 def zpam_source(store, root):
     src = os.path.join(root, "source")
     count = 0
@@ -915,7 +1153,7 @@ def zpam_source(store, root):
     for p in paths:
         t = blank_spans(texts[p], dead[p])
         clean = re.sub(r"/\*.*?\*/", lambda m: " " * len(m.group(0)), t, flags=re.S)
-        for m in re.finditer(r"(?:\[\[\s*\w+\s*\]\]|\bregisterCvar(?:Ex)?)\s*\(", clean):
+        for m in re.finditer(r"(?:\[\[\s*\w+\s*\]\]|\bregisterCvar(?:Ex)?)\s*\(", clean, re.I):
             line_start = clean.rfind("\n", 0, m.start()) + 1
             if "//" in clean[line_start:m.start()]:
                 continue
@@ -947,6 +1185,7 @@ def zpam_source(store, root):
             store.add("zpam", name, proof=("registration", rel(p), "line %d" % line_of(t, m.start())), **rec)
             count += 1
         scan_text(store, "zpam", t, "gsc", rel(p))
+        count += loop_names(store, "zpam", blank_comments(t), rel(p))
     for p in glob.glob(os.path.join(src, "ui_mp", "**", "*.menu"), recursive=True):
         scan_text(store, "zpam", open(p, encoding="latin-1").read(), "menu", rel(p))
     cfg = os.path.join(src, "default_mp.cfg")
@@ -969,23 +1208,76 @@ def function_body(text, name):
     return text[m.end():i - 1], m.end()
 
 
-def cod2x_protections(root):
+PATCH_FIELDS = [(r"\bflags\b", "flags"), (r"\bdef(?:ault)?\b", "default"), (r"\bmini?m[iu]m\b|\bmin\b", "min"),
+                (r"\bmax(?:imum)?\b", "max")]
+PATCH_NAMES = [r'[Cc]var\s+"?/?(\w+)"?', r"flags of (\w+)", r"(\w+)\s+(?:flags|default value|min value|max value)\b"]
+
+
+def cod2x_patches(t, known):
+    """What CoD2x patches into a stock registration: [(name, field, value, line)].
+
+        patch_int32(gfx + 0xaca5 + 1, (DVAR_ARCHIVE | DVAR_RENDERER)); // r_lodScale flags, originally ...
+        // Cvar "snaps" max value change from 30 to 40
+        patch_int32(0x00411067 + 1, 40);
+        // Set min and def value of cvar /com_hunkMegs to 512
+        patch_int32(..., 512); // minimim value, originally is 1
+    The dvar and the field come from the line's comment or the comments right above it (the patch
+    lines of the same group in between); only names the sources know count."""
+    lines = t.split("\n")
+    out = []
+    for m in re.finditer(r"\bpatch_(int32|float)\s*\(", t):
+        args_text, end = call_args(t, m.end() - 1)
+        if args_text is None:
+            continue
+        a = split_args(args_text)
+        if len(a) != 2:
+            continue
+        ln = line_of(t, m.start())
+        own = re.search(r"//\s*(.*)$", lines[ln - 1])
+        above = []
+        k = ln - 2
+        while k >= 0 and (lines[k].strip().startswith("//") or re.match(r"\s*patch_\w+\(", lines[k])):
+            if lines[k].strip().startswith("//"):
+                above.insert(0, lines[k].strip()[2:].strip())
+            k -= 1
+        texts = ([own.group(1)] if own else []) + above[::-1]
+        field = next((f for txt in texts for rx, f in PATCH_FIELDS if re.search(rx, txt, re.I)), None)
+        name = next((n.group(1) for txt in texts for rx in PATCH_NAMES for n in re.finditer(rx, txt)
+                     if n.group(1).lower() in known), None)
+        if not field or not name:
+            continue
+        if field == "flags":
+            value = cod2x_flags(a[1].strip().strip("()"), {})[0]
+        elif m.group(1) == "float":
+            v = cod2x_value(a[1], {})
+            value = v
+        else:
+            value = cod2x_value(a[1], {})
+        if value is None:
+            continue
+        out.append((name, field, value, ln))
+    return out
+
+
+def cod2x_protections(root, known):
     """{name: [(kind, data, reference)]}
 
-    flags   CoD2x patches the flags of a stock registration:
-            patch_int32(addr, (DVAR_...)); // <name> flags, originally DVAR_...
+    flags   CoD2x patches the flags of a stock registration: (old or None, new)
+    value   CoD2x patches its default, min or max: (field, value)
     limit   g_competitive 1 locks it (competitive.cpp): its limits and the
             value it is set back to."""
     out = {}
     src = os.path.join(root, "src")
     for p in glob.glob(os.path.join(src, "**", "*.cpp"), recursive=True):
-        t = open(p, encoding="utf-8", errors="replace").read()
-        for m in re.finditer(r"patch_int32\([^;]*?,\s*\(?([A-Z_ |]+?)\)?\);\s*//\s*(" + NAME_RE +
-                             r") flags, originally ([A-Z_ |]+)", t):
-            new = cod2x_flags(m.group(1), {})[0]
-            old = cod2x_flags(m.group(3).strip(), {})[0]
-            out.setdefault(m.group(2).lower(), []).append(
-                ("flags", (old, new), rel(p) + ":%d" % line_of(t, m.start())))
+        t = release_text(open(p, encoding="utf-8", errors="replace").read())
+        for name, field, value, ln in cod2x_patches(t, known):
+            ref = rel(p) + ":%d" % ln
+            if field == "flags":
+                old = re.search(r"originally\s+([A-Z_ |]+)", t.split("\n")[ln - 1])
+                out.setdefault(name.lower(), []).append(
+                    ("flags", (cod2x_flags(old.group(1).strip(), {})[0] if old else None, value), ref))
+            else:
+                out.setdefault(name.lower(), []).append(("value", (field, value), ref))
         if "g_competitive->value.boolean" not in t:
             continue
         names = dict(re.findall(r"dvar_t\*\s*(\w+)\s*=\s*Dvar_GetDvarByName\(\"(" + NAME_RE + r")\"\)", t))
@@ -1028,7 +1320,7 @@ def zpam_protections(root):
             for m in re.finditer(r"\b" + call + r'\(\s*"(' + NAME_RE + r')"\s*,\s*"?([^")]*)"?\s*\)', body):
                 out.setdefault(m.group(1).lower(), []).append(
                     (kind, m.group(2), rel(p) + ":%d" % line_of(t, at + m.start())))
-        for m in re.finditer(r'\bregisterCvarEx\(\s*"C"\s*,\s*"(' + NAME_RE + r')"', t):
+        for m in re.finditer(r'\bregisterCvarEx\(\s*"C"\s*,\s*"(' + NAME_RE + r')"', t, re.I):
             out.setdefault(m.group(1).lower(), []).append(("rules", None, rel(p) + ":%d" % line_of(t, m.start())))
     return out
 
@@ -1041,11 +1333,12 @@ def reg_ref(e, source):
     game's: the executable or DLL first, then CoD2x's decompile of it."""
     regs = [p for p in e.get("proof", []) if p[0] == "registration"]
     if source == "stock":
-        regs = [p for p in regs if p[1].startswith("cod2/")] + [p for p in regs if p[1].startswith(DECOMPILE)]
+        regs = [p for p in regs if p[1].startswith(("cod2/", "cod2x/bin/"))] + \
+            [p for p in regs if p[1].startswith(DECOMPILE)]
     elif source == "cod2rev":
         regs = [p for p in regs if p[1].startswith("cod2x-server/")]
     else:
-        regs = [p for p in regs if p[1].startswith("cod2x/") and not p[1].startswith(DECOMPILE)]
+        regs = [p for p in regs if p[1].startswith("cod2x/") and not p[1].startswith((DECOMPILE, "cod2x/bin/"))]
     if not regs:
         return None
     pr = regs[0]
@@ -1061,9 +1354,16 @@ def protection(e, flags, cheat, x_prot, z_prot):
     x = src.get("cod2x", {})
     x_cheat = x.get("cheat") if x.get("flags") is None else bool(x["flags"] & DVAR_CHEAT)
     notes = []
+    st = src.get("stock", {})
+    exe_f, gfx_f = st.get("exeFlags"), st.get("gfxFlags")
+    # the engine registered it first without DVAR_ROM, the renderer adds it when it starts
+    rom_late = exe_f is not None and gfx_f is not None and gfx_f & 0x40 and not exe_f & 0x40
     for kind, data, ref in x_prot.get(key, []):
-        if kind == "flags" and data[0] & DVAR_CHEAT and not data[1] & DVAR_CHEAT:
+        old = data[0] if kind == "flags" and data[0] is not None else (gfx_f if kind == "flags" else None)
+        if kind == "flags" and old is not None and old & DVAR_CHEAT and not data[1] & DVAR_CHEAT:
             notes.append("CoD2x 1.4 removes the flag (%s), so it can be changed there without sv_cheats." % ref)
+        if kind == "flags" and old is not None and old & 0x40 and not data[1] & 0x40:
+            notes.append("CoD2x removes DVAR_ROM (%s), so the console can change it there." % ref)
     for kind, value, ref in z_prot.get(key, []):
         if kind == "reset":
             notes.append("zPAM resets it to %s at every map start (%s)." % (value, ref))
@@ -1096,7 +1396,19 @@ def protection(e, flags, cheat, x_prot, z_prot):
         notes[:] = [n for n in notes if not n.startswith("zPAM sets it")]
         return result("set by zPAM", "zPAM sets it to %s once, after the player first picks a team. It does not "
                                      "check it again: the player can change it afterwards." % joins[0][1], joins[0][2])
-    if flags is not None and flags & 0x40:
+    side = x.get("flagsIf")
+    if side and side[0] & 0x10 and not side[1] & 0x10:
+        return result("Write-protected", "CoD2x registers it with DVAR_NOWRITE on a client or listen server "
+                                         "(dedicated 0): only the server sets it, through the system info. A "
+                                         "dedicated server registers it without, so its own config sets it.",
+                      reg_ref(e, "cod2x"))
+    if rom_late and (exe_f or 0) & 0x10:
+        notes.insert(0, "On a client the renderer also registers it read-only (DVAR_ROM) when it starts.")
+    elif rom_late:
+        return result("Read-only after start", "The renderer registers it again read-only (DVAR_ROM) when it "
+                                               "starts: a config line at game start still sets it, the console "
+                                               "cannot change it afterwards.", reg_ref(e, "stock"))
+    if flags is not None and flags & 0x40 and not rom_late:
         return result("Read-only", "Registered read-only (DVAR_ROM): only the game itself sets it.",
                       reg_ref(e, "stock") or reg_ref(e, "cod2x") or reg_ref(e, "cod2rev"))
     if flags is not None and flags & 0x10:
@@ -1107,7 +1419,16 @@ def protection(e, flags, cheat, x_prot, z_prot):
         return result("zPAM rules", "zPAM registers it as not customizable (\"C\"): it is always reset to "
                                     "the value of the rules.", rules[0][2])
     if cheat is None:
-        return result("unknown", "No registration with flags was found in the CoD2 sources.", None)
+        engine = [p for p in e.get("proof", []) if p[0] == "registration" and not p[1].startswith("cod2-zpam3/")]
+        if engine:
+            return result("unknown", "Registered, but its flags could not be read from the sources.", None)
+        if any(p[0] == "registration" for p in e.get("proof", [])):
+            return result("Script", "zPAM creates it in its scripts (registerCvar); nothing in the engine "
+                                    "registers it (stock 1.3, CoD2x, CoD2rev). A script dvar has no flags, so it is "
+                                    "not cheat protected.", None)
+        return result("Script", "Nothing registers it, neither the stock 1.3 binaries (client, renderer, Linux "
+                                "server) nor CoD2x or CoD2rev: set, a script or a menu creates it at run time. "
+                                "Such a dvar has no flags, so it is not cheat protected.", None)
     return None
 
 
@@ -1206,6 +1527,18 @@ def cheat_of(flags):
     return None if flags is None else bool(flags & DVAR_CHEAT)
 
 
+def cod2x_version(root):
+    """'1.4.6.9 test' / '1.4.6.8' from src/shared/version.h."""
+    p = os.path.join(root, "src", "shared", "version.h")
+    if not os.path.exists(p):
+        return None
+    v = dict(re.findall(r"#define\s+APP_VERSION_(\w+)\s+(\d+)", open(p, encoding="utf-8", errors="replace").read()))
+    if not {"MAJOR", "MINOR", "PROTOCOL", "PATCH"} <= set(v):
+        return None
+    return "%s.%s.%s.%s%s" % (v["MAJOR"], v["MINOR"], v["PROTOCOL"], v["PATCH"],
+                              " test" if v.get("IS_TEST", "0") != "0" else "")
+
+
 def build(args):
     ROOTS[:] = [(os.path.abspath(args.cod2), "cod2"), (os.path.abspath(args.cod2x), "cod2x"),
                 (os.path.abspath(args.zpam), "cod2-zpam3")]
@@ -1220,12 +1553,16 @@ def build(args):
     report = OrderedDict()
     report["stock exe registrations"] = stock_exe(store, os.path.join(other, "CoD2MP_s.c"), exe)
     report["stock gfx dll registrations"] = stock_gfx(store, gfx)
+    report["stock binaries emulated"] = stock_binaries(
+        store, exe.path, gfx.path, os.path.join(args.cod2x, "bin", "linux", "cod2_lnxded"))
     report["stock iwd names (menu/gsc/cfg)"] = stock_iwds(store, os.path.join(cod2, "main"))
     report["cod2x registrations"] = cod2x_source(store, args.cod2x)
     report["zpam registrations"] = zpam_source(store, args.zpam)
     if args.cod2rev:
         report["cod2rev registrations"] = cod2x_source(store, args.cod2rev, "cod2rev")
-    x_prot = cod2x_protections(args.cod2x)
+    x_prot = cod2x_protections(args.cod2x, set(store.items))
+    version = cod2x_version(args.cod2x)
+    report["CoD2x source version"] = version
     z_prot = zpam_protections(args.zpam)
     docs = OrderedDict([("CoD2x README", readme_descriptions(os.path.join(args.cod2x, "README.md"))),
                         ("zPAM README", readme_descriptions(os.path.join(args.zpam, "README.md")))])
@@ -1286,6 +1623,20 @@ def build(args):
             other_vals = {k: src[s].get(k) for k in ("default", "min", "max") if src[s].get(k) is not None}
             if other_vals and any(other_vals.get(k) != main.get(k) for k in other_vals):
                 alt[s] = other_vals
+        # the stock dedicated server's own default / range; what CoD2x patches into a stock registration
+        server = src.get("stock", {}).get("server")
+        if server and order and order[0] == "stock":
+            diff = {k: v for k, v in server.items() if v != main.get(k)}
+            if diff:
+                alt["server"] = diff
+        for kind, data, ref in x_prot.get(key, []):
+            if kind == "value" and data[1] != main.get(data[0]):
+                alt.setdefault("cod2x", {})[data[0]] = data[1]
+        # a note with only one new bound shows the whole range: the other bound is the main one
+        for vals in alt.values():
+            for a_, b_ in (("min", "max"), ("max", "min")):
+                if a_ in vals and b_ not in vals and main.get(b_) is not None:
+                    vals[b_] = main[b_]
 
         flags = next((src[s]["flags"] for s in order if src[s].get("flags") is not None), None)
         cheat = cheat_of(flags)
@@ -1320,6 +1671,10 @@ def build(args):
                 desc, desc_from = table[key], label
                 break
         if desc is None:
+            gen = next((src[s].get("generated") for s in src if src[s].get("generated")), None)
+            if gen:
+                desc, desc_from = gen, "generated"
+        if desc is None:
             for s, label in (("cod2x", "CoD2x source"), ("zpam", "zPAM source")):
                 comment = src.get(s, {}).get("comment")
                 if comment and not NOT_A_DESCRIPTION.search(comment):
@@ -1341,6 +1696,8 @@ def build(args):
         item["ds"] = desc
         item["dsn"] = desc_from
         item["p"] = protection(e, flags, cheat, x_prot, z_prot)
+        if item["p"] and item["p"][0] == "Script":
+            item["c"] = False
         proofs = sorted(e.get("proof", []), key=lambda pr: PROOF_ORDER.index(pr[0]))
         if not proofs:
             unproven.append(e["name"])
@@ -1376,6 +1733,39 @@ def build(args):
     return entries, proof_map, summary
 
 
+def write_data(path, entries, cod2x_version):
+    """window.COD2_DVARS as the page uses it, written compactly: each protection reason once, an entry's
+    p as [index into the reasons, reference]; a few lines at load turn p back into [type, reason, ref]."""
+    reasons, compact = OrderedDict(), []
+    for item in entries:
+        item = OrderedDict(item)
+        if item.get("p"):
+            idx = reasons.setdefault((item["p"][0], item["p"][1]), len(reasons))
+            item["p"] = [idx] + ([item["p"][2]] if item["p"][2] else [])
+        compact.append(item)
+    body = json.dumps(compact, ensure_ascii=False, separators=(",", ":")).replace("},{", "},\n{")
+    table = json.dumps([list(r) for r in reasons], ensure_ascii=False, separators=(",", ":")).replace('"],["', '"],\n["')
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("/*\n * CoD2 dvars: stock 1.3, CoD2x%s, zPAM and the CoD2rev server. Generated by\n"
+                 " * tools/build-cod2-dvars.py; do not edit by hand.\n *\n"
+                 " * n name, s sources, t type, d default (dn: where the default comes from),\n"
+                 " * mn / mx min / max (\"inf\" / \"-inf\" where the engine sets no limit),\n"
+                 " * v enum values, f registration flags, c cheat protected (missing: unknown; false for a\n"
+                 " * dvar nothing registers), x other sources' default / min / max where they differ (\"server\":\n"
+                 " * the stock Linux dedicated server's), ds description (dsn: where it comes from; stock CoD2\n"
+                 " * has none of its own), p protection: [type, reason, source reference]. In this file p is\n"
+                 " * [index into the reasons, reference]; the function below turns it back when the file loads.\n"
+                 " * c comes only from registration flags (0x80). Every dvar has a proof\n"
+                 " * in a CoD2 source; they are in dvars-proof.json.\n */\n"
+                 % ((" (source " + cod2x_version + ")") if cod2x_version else ""))
+        fh.write("window.COD2_DVARS = (function (reasons, dvars)\n{\n"
+                 "\tdvars.forEach(function (e)\n\t{\n"
+                 "\t\tif (e.p)\n\t\t{\n"
+                 "\t\t\tvar r = reasons[e.p[0]];\n"
+                 "\t\t\te.p = [r[0], r[1], e.p.length > 1 ? e.p[1] : null];\n"
+                 "\t\t}\n\t});\n\treturn dvars;\n})(" + table + ",\n" + body + ");\n")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--cod2", required=True, help="CoD2 1.3 install (CoD2MP_s.exe, gfx_d3d_mp_x86_s.dll, main/)")
@@ -1389,21 +1779,7 @@ def main():
     args = ap.parse_args()
 
     entries, proofs, summary = build(args)
-    body = json.dumps(entries, ensure_ascii=False, separators=(",", ":"))
-    body = body.replace("},{", "},\n{")
-    with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write("/*\n * CoD2 dvars: stock 1.3, CoD2x, zPAM and the CoD2rev server. Generated by\n"
-                 " * tools/build-cod2-dvars.py;\n"
-                 " * do not edit by hand.\n *\n"
-                 " * n name, s sources, t type, d default (dn: where the default comes from),\n"
-                 " * mn / mx min / max (\"inf\" / \"-inf\" where the engine sets no limit),\n"
-                 " * v enum values, f registration flags, c cheat protected (missing: unknown),\n"
-                 " * x other sources' default / min / max where they differ,\n"
-                 " * ds description (dsn: where it comes from; stock CoD2 has none of its own),\n"
-                 " * p protection: [type, reason, source reference].\n"
-                 " * c comes only from registration flags (0x80). Every dvar has a proof\n"
-                 " * in a CoD2 source; they are in dvars-proof.json.\n */\n")
-        fh.write("window.COD2_DVARS = " + body + ";\n")
+    write_data(args.out, entries, summary["read"].get("CoD2x source version"))
 
     # The proofs stay out of the page: a file of their own that nothing loads.
     proof_out = args.proof_out or os.path.join(os.path.dirname(os.path.abspath(args.out)), "dvars-proof.json")

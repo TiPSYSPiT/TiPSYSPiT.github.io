@@ -83,6 +83,13 @@
 		return "seta " + entry.n + ' "' + String(value).replace(/"/g, "") + '"';
 	}
 
+	// The note after a default that does not come from a registration: the last word of its source
+	// ("stock cfg" -> "cfg", "stock gsc" -> "gsc").
+	function noteLabel(defaultFrom)
+	{
+		return defaultFrom.split(" ").pop();
+	}
+
 	function protectionType(entry)
 	{
 		return entry.p ? entry.p[0] : "none";
@@ -125,7 +132,9 @@
 			var extra = "";
 			if (entry.dn && config.defaultFrom[entry.dn])
 			{
-				extra += ' <span class="d2-note" title="' + escapeHtml(config.defaultFrom[entry.dn]) + '">cfg</span>';
+				// "stock cfg" -> cfg, "stock gsc" -> gsc
+				extra += ' <span class="d2-note" title="' + escapeHtml(config.defaultFrom[entry.dn]) + '">' +
+					escapeHtml(noteLabel(entry.dn)) + "</span>";
 			}
 			// another source registers it with a different default or range
 			if (entry.x)
@@ -275,7 +284,7 @@
 		{
 			var spec = config.protections[protectionType(entry)];
 			var shown = function (v) { var t = showValue(v); return t === null ? "-" : t === "" ? '""' : t; };
-			var def = [shown(entry.d) + (entry.dn && config.defaultFrom[entry.dn] ? " cfg" : "")];
+			var def = [shown(entry.d) + (entry.dn && config.defaultFrom[entry.dn] ? " " + noteLabel(entry.dn) : "")];
 			if (entry.x)
 			{
 				Object.keys(entry.x).forEach(function (source)

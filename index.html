@@ -123,9 +123,9 @@
 		</section>
 
 		<section class="panel dv-panel" id="panel-dvars" role="tabpanel" aria-labelledby="tab-dvars" tabindex="0" hidden>
-			<p class="lede">Every CoD4 dvar from the stock 1.7 game, CoD4x and Promod X, with default, range and type
-				as the game registers them. Click a name to copy it as a config line, a tag or &#9432; to see why it is
-				protected.</p>
+			<p class="lede">Every CoD4 dvar from the stock 1.7 game, CoD4x and Promod (2.91 and Promod X), with
+				default, range and type as the game registers them. Click a name to copy it as a config line, a tag or
+				&#9432; to see why it is protected.</p>
 
 			<div class="dv-bar">
 				<label class="visually-hidden" for="d4-search">Filter dvars</label>
@@ -144,14 +144,14 @@
 						<option value="Promod">Promod enforced</option>
 						<option value="Read-only">read-only</option>
 						<option value="Init only">init only</option>
-						<option value="unknown">unknown</option>
+						<option value="Script">script / config only</option>
 						<option value="none">none</option>
 					</select>
 				</label>
 				<span class="d2-filter-label">Source</span>
 				<label class="d2-check"><input type="checkbox" data-source="stock" checked> stock</label>
 				<label class="d2-check"><input type="checkbox" data-source="cod4x" checked> CoD4x</label>
-				<label class="d2-check"><input type="checkbox" data-source="promod" checked> Promod X</label>
+				<label class="d2-check"><input type="checkbox" data-source="promod" checked> Promod</label>
 			</div>
 
 			<p class="hint" id="d4-hint" role="status"></p>
@@ -573,9 +573,10 @@
 
 		<section class="panel dv-panel" id="panel-cod2-dvars" role="tabpanel" aria-labelledby="tab-cod2-dvars" tabindex="0"
 			hidden>
-			<p class="lede">Every CoD2 dvar from the stock 1.3 game, CoD2x and zPAM, plus the CoD2rev server's own,
-				with default, range and type as the game registers them. Click a name to copy it as a config line, a
-				tag or &#9432; to see why it is protected.</p>
+			<p class="lede">Every CoD2 dvar from the stock 1.3 game (client, renderer and Linux server), CoD2x
+				(its current source, a 1.4.7.1 test build) and zPAM, plus the CoD2rev server's own, with default, range
+				and type as the game registers them. Click a name to copy it as a config line, a tag or &#9432; to see
+				why it is protected.</p>
 
 			<div class="dv-bar">
 				<label class="visually-hidden" for="d2-search">Filter dvars</label>
@@ -595,9 +596,10 @@
 						<option value="CoD2x enforced">CoD2x enforced</option>
 						<option value="set by zPAM">set by zPAM</option>
 						<option value="Read-only">read-only</option>
+						<option value="Read-only after start">read-only after start</option>
 						<option value="Write-protected">write-protected</option>
 						<option value="zPAM rules">zPAM rules</option>
-						<option value="unknown">unknown</option>
+						<option value="Script">script / config only</option>
 						<option value="none">none</option>
 					</select>
 				</label>

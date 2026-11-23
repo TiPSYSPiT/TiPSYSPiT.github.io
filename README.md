@@ -52,26 +52,34 @@ carries the default and range the engine actually registers.
 
 ### dvars
 
-Every CoD4 dvar from the stock 1.7 game, CoD4x and Promod X (1750), searchable
+Every CoD4 dvar from the stock 1.7 game, CoD4x and Promod (1929), searchable
 by name or description, sortable by name, with filters for the protection and
 for each source. Columns: name, default, min, max, type, description, source.
 A click on a name copies `seta <name> "<default>"`.
 
-- Stock values are the game's own registrations, read from the disassembly of
-  the 1.7 executable that CoD4x keeps (`tools/cod4_dasm`), including the dvars
-  it registers in loops (`con_gameMsgWindow0`–`3…`, one `bg_shock_volume_…` per
-  sound channel). Descriptions are the game's own; where it has none, none is
-  shown.
+- Stock values are the game's own registrations. Flags, the Windows-only dvars
+  (`r_autopriority`, `cl_update…`, `r_smp_…`), enum values and string defaults
+  come from the original Windows 1.7 `iw3mp.exe`, read by emulating its
+  registration code (`tools/cod4_winexe.py`); defaults, ranges and
+  descriptions from the disassembly of the 1.7 Mac build that CoD4x keeps
+  (`tools/cod4_dasm`), including the dvars it registers in loops
+  (`con_gameMsgWindow0`–`3…`, one `bg_shock_volume_…` per sound channel).
+  Descriptions are the game's own; where it has none, none is shown.
+- `scr_<gametype>_timelimit` and the other names the gametype scripts build
+  are listed per stock gametype, with the default and range the script sets
+  (marked "gsc" and "Generated name" in the description).
 - Each dvar's protection, beside the name; a click on it shows the reason and
-  the file and line it comes from:
+  the file and line (or code address) it comes from:
   - **cheat protected** (tag): registered with the cheat flag (0x80) by stock
     1.7 or by CoD4x; only works with `sv_cheats 1`.
-  - **Promod enforced** (tag): no cheat flag, but Promod X blocks the screen
-    while it has the wrong value (`ui_mp/hud.menu`).
+  - **Promod enforced** (tag): no cheat flag, but Promod blocks the screen
+    while it has the wrong value (`ui_mp/hud.menu`); the reason names the
+    value each version wants (Promod 2.91 and Promod X differ for `rate`).
   - read-only / init only (a small ⓘ): registered with `CVAR_ROM` /
-    `CVAR_INIT`.
-  - unknown (only a filter): no registration with flags was found, so nothing
-    is claimed.
+    `CVAR_INIT`, by stock or by CoD4x (client or server).
+  - script / config only (a small ⓘ): nothing registers it, neither the
+    stock binary nor CoD4x; `set`, a script or a menu creates it at run time,
+    so it has no flags and is not cheat protected.
 - Where CoD4x registers a different default or range, it is noted under the
   default.
 - Every dvar is proven by the CoD4 sources themselves: a registration, a config
@@ -79,8 +87,10 @@ A click on a name copies `seta <name> "<default>"`.
   or its name in iw3mp.exe. The proofs are in `js/cod4/dvars-proof.json`,
   which the page does not load.
 - `tools/build-cod4-dvars.py` builds both files from a CoD4 install, the
-  disassembly, the CoD4x client source, the Promod X source and the install's
-  fast files as exported by cod4-ff.
+  disassembly, the CoD4x client and server source, the Promod X and current
+  Promod sources and the install's fast files as exported by cod4-ff; the
+  command is at the top of the script. To keep the file small, each
+  protection reason is written once and the entries point to it.
 
 The minimap generator takes its cheat protected badges from the same data.
 
@@ -356,32 +366,48 @@ search by name, internal name or zPAM version.
 ### dvars
 
 Every CoD2 dvar from the stock 1.3 game, CoD2x and zPAM, plus the dvars only
-the CoD2rev server has (1267 in all), searchable by name or description,
+the CoD2rev server has (1377 in all), searchable by name or description,
 sortable by name, with filters for the protection and for each source. Columns: name, default, min, max, type, description, source.
 A click on a name copies `seta <name> "<default>"`.
 
 - Each dvar's protection, beside the name; a click on it shows the reason and
   the file and line it comes from:
   - **cheat protected** (tag): registered with the cheat flag (0x80) by stock
-    1.3 or by CoD2x; only works with `sv_cheats 1`. Where CoD2x takes the flag
-    away (`r_lodScale`) or zPAM resets or sets the dvar, the reason says so.
+    1.3 or by CoD2x (release build); only works with `sv_cheats 1`. Where CoD2x
+    takes the flag away (`r_lodScale`) or zPAM resets or sets the dvar, the
+    reason says so.
   - **CoD2x enforced** (tag): while the server sets `g_competitive 1` (zPAM
     does), CoD2x locks it, e.g. `com_maxfps` to 125–250.
   - **set by zPAM** (tag): zPAM sets it once when a player joins; the player can
     change it afterwards.
-  - read-only, write-protected (`DVAR_ROM`, `DVAR_NOWRITE`) and zPAM rules
-    (always reset to the rules' value) (a small ⓘ).
-  - unknown (only a filter): no registration with flags was found.
+  - read-only, write-protected (`DVAR_ROM`, `DVAR_NOWRITE`, also where CoD2x
+    sets it only on clients: `g_competitive`), read-only after start (the
+    renderer adds `DVAR_ROM` when it starts, after the configs ran:
+    `r_fullscreen`; CoD2x removes it again), zPAM rules (always reset to the
+    rules' value) and script / config only (a small ⓘ).
+  - script / config only: nothing registers it, neither the stock binaries nor
+    CoD2x or CoD2rev (zPAM's `registerCvar` is a script cvar too); `set`, a
+    script or a menu creates it at run time, so it has no flags and is not cheat
+    protected.
 
 - Stock values are the game's own registrations: read from the 1.3 executable
-  (through CoD2x's decompile of it, checked against the executable itself) and
-  from the renderer DLL's machine code. "cheat protected" means the dvar is
-  registered with the cheat flag (0x80), read from the registration itself;
-  where that is not known, nothing is shown.
+  (through CoD2x's decompile of it, and its machine code emulated by
+  `tools/cod2_binreg.py`, which also reads arguments held in registers), the
+  renderer DLL and the stock Linux dedicated server. The engine ORs the flags of
+  every registration of a dvar, so the renderer's count too. The dvars only a
+  server registers (`arch`, `username`, `ttycon`) come from the Linux server,
+  and where its default or range differs (`dedicated` 2, `net_port`), it is
+  noted as "stock server".
 - Where CoD2x or zPAM use a different default or range, it is noted under the
-  default.
+  default, including what CoD2x patches into stock registrations (`snaps` max
+  40, `cl_maxpackets` max 125, `com_hunkMegs` 512, `r_lodScale` 0–1).
+- Names built in a loop are listed one by one and marked "Generated name" in the
+  description: CoD2x's `sv_wallbang_surface_<type>`, zPAM's
+  `scr_streamer_text1`–`4`, `ui_matchinfo_map1`–`3`.
 - CoD2 registers its dvars without descriptions, so the descriptions come only
   from CoD2x's and zPAM's own documentation and code comments.
+- CoD2x is read from its current source; the data file's header and the tab name
+  its version (a test build when the source is one).
 - Every dvar is proven by the CoD2 sources themselves: a registration, a config
   line, a script or menu that uses it, or its name in a CoD2 binary. No CoD4 data
   is used. Not counted as proof: pieces of names a menu macro glues together,
@@ -395,8 +421,11 @@ A click on a name copies `seta <name> "<default>"`.
   source "CoD2rev server", and where it differs from the game, it is noted. Its
   flags never count as proof for the game; the config checker treats a dvar only
   CoD2rev has as unknown.
-- `tools/build-cod2-dvars.py` builds both files from a CoD2 install, the CoD2x
-  source, the zPAM source and (optional) the CoD2rev server source.
+- `tools/build-cod2-dvars.py` (with `tools/cod2_binreg.py`) builds both files
+  from a CoD2 install, the CoD2x source (with its `bin/linux`), the zPAM source
+  and (optional) the CoD2rev server source; the command is at the top of the
+  script. To keep the file small, each protection reason is written once and
+  the entries point to it.
 
 ### rcon
 
@@ -516,8 +545,9 @@ assets/cod4/            icons/cod4.png (browser tab and game switcher, from the
 assets/cod2/            icons/cod2.png (from the CoD2 demo viewer; cod2.ico is not
                         used by the page),
                         maps/: loading screens, top-down renders and zPAM radars
-tools/                  build-cod4-dvars.py rebuilds js/cod4/dvars-data.js from
-                        CoD4, CoD4x and Promod X; build-minimap.py rebuilds
+tools/                  build-cod4-dvars.py (with cod4_winexe.py) rebuilds
+                        js/cod4/dvars-data.js from CoD4, CoD4x and Promod;
+                        build-minimap.py rebuilds
                         js/cod4/minimap/ from a CoD4 install and cod4-ff (needs
                         Pillow). For CoD2, from CoD2, CoD2x and zPAM:
                         build-cod2-dvars.py, build-cod2-rcon.py,

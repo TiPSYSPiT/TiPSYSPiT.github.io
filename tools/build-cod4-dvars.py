@@ -1,11 +1,20 @@
 """Builds the CoD4 dvar list for the "dvars" tab of the CoD4 section.
 
     python tools/build-cod4-dvars.py --cod4 C:\\Games\\CoD4 --dasm <CoD4x_Server>/tools/cod4_dasm/src
-        --cod4x <CoD4x client source> --promod <Promod X source> --ff-out <cod4-ff output folder>
+        --cod4x <CoD4x client source> --cod4x-server <CoD4x server repository>
+        --promod <Promod X source> --promod-current <current Promod source tree>
+        --ff-out <cod4-ff output folder>
 
-Python 3.10+, standard library only. Writes js/cod4/dvars-data.js (or --out):
-window.COD4_DVARS, one entry per dvar; js/cod4/dvars-proof.json: where
-each dvar was found; and prints a summary.
+The published data was built with:
+    --cod4 C:/Claude/cod4 --dasm C:/Claude/cod4x-server/tools/cod4_dasm/src
+    --cod4x C:/Claude/cod4x-client --cod4x-server C:/Claude/cod4x-server
+    --promod C:/Claude/promod_x-master --promod-current C:/Claude/cod4-promod/source
+    --ff-out C:/Claude/cod4-ff/output
+
+Python 3.10+, standard library only (plus cod4_winexe.py next to this file).
+Writes js/cod4/dvars-data.js (or --out): window.COD4_DVARS, one entry per
+dvar; js/cod4/dvars-proof.json: where each dvar was found; and prints a
+summary.
 
 Only CoD4 sources are read; no CoD2 data. A dvar is listed only with proof
 from them: a registration, a config line, a script or menu that uses it, or
@@ -14,35 +23,56 @@ its name as a whole string in the CoD4 executable.
 Sources and what each one gives:
 
 stock CoD4 1.7
-  cod4_dasm          the disassembly of the stock 1.7 binary that CoD4x keeps
-                     (tools/cod4_dasm/src/*.asm): every Dvar_Register* call
-                     with its arguments: name, default, min, max, flags and
-                     the game's own description. Read by following the
+  iw3mp.exe          the original Windows 1.7 executable (iw3mp.exe.73a846.org
+                     when present): every registration its code makes, read
+                     by emulating the functions that register dvars
+                     (cod4_winexe.py). Its flags are the ones a PC player
+                     gets and win over the disassembly's; it also has the
+                     Windows-only dvars (r_autopriority, cl_update*, r_smp_*),
+                     and its enum value lists and string defaults are taken as
+                     they are. Re-registrations in other functions add flags,
+                     as Dvar_Reregister does; one in the same function is a
+                     branch (dedicated: ROM only when started as a server).
+  cod4_dasm          the disassembly of the Mac OS X 1.7 binary that CoD4x
+                     keeps (tools/cod4_dasm/src/*.asm): every Dvar_Register*
+                     call with its arguments: name, default, min, max, flags
+                     and the game's own description. Read by following the
                      argument stores ([esp+N]) and the registers they come
-                     from. Dvars registered in a loop (con_gameMsgWindow0..3*,
+                     from; a string label is looked up in its own file first
+                     (the same label means different strings in different
+                     files). Dvars registered in a loop (con_gameMsgWindow0..3*,
                      bg_shock_volume_<sound channel>, customclass1..5) are
                      listed once per index, with that index's default.
                      Names the engine reads or writes without registering
                      them (Dvar_GetInt("x"), Dvar_Set*ByName) are listed too.
-  iw3mp.exe          the original 1.7 executable: names as whole strings, and
-                     names its own register functions are called with in code
-                     the disassembly lacks (their flags are not read).
   fast files         the multiplayer fast files of the install (zone/*), as
                      cod4-ff exported them (--ff-out): menus, scripts and
                      configs that use a dvar; default_mp.cfg also gives
-                     defaults.
-CoD4x               Cvar_Register* calls in the client source (and the
-                     server source, --cod4x-server, if given), and
-                     Cvar_AddFlags / Cvar_ClearFlags on a dvar.
-Promod X            scripts, menus and configs; ui_mp/hud.menu's ENFORCE
-                     conditions, which block the screen while a dvar has the
-                     wrong value.
+                     defaults. The gametype scripts' register*Dvar calls give
+                     the scr_<gametype>_* names with their default and range
+                     (marked as generated).
+CoD4x               Cvar_Register* calls in the client source and the server
+                     source (--cod4x-server), skipping code that is never
+                     built (#if 0) or never called; Cvar_AddFlags /
+                     Cvar_ClearFlags on a dvar (a flag added and cleared again
+                     in the same file is only temporary and ignored).
+Promod              Promod X (--promod) and the current Promod
+                     (--promod-current): scripts, menus and configs; the
+                     ui_mp/hud.menu enforcer conditions, which block the
+                     screen while a dvar has the wrong value (Promod X's
+                     #define ...ENFORCER, the current version's expanded
+                     `visible when` of the same form), with the value each
+                     version wants.
 
 Nothing is guessed: a field the source does not state stays empty. The cheat
-flag comes only from registration flags (CVAR_CHEAT = 0x80, src/cvar.h).
+flag comes only from registration flags (CVAR_CHEAT = 0x80, src/cvar.h). A
+dvar that nothing registers (not the Windows or Mac binary, not CoD4x) is
+created at run time by set, a script or a menu, so it has no flags and cannot
+be cheat protected: it is listed as "Script".
 """
 
 import argparse
+import bisect
 import glob
 import json
 import math
@@ -168,13 +198,19 @@ class Dasm:
         self.global_dd = {}
         self.bss = set()        # resb buffers: names sprintf'd at runtime
         self.texts = {}
+        self.file_strings = {}  # labels are local to a file: _cstring_none1 is "None" in one, "none," in another
+        self.file_dd = {}
         for f in self.files:
             t = open(f, encoding="latin-1").read()
             self.texts[f] = t
             self.bss.update(re.findall(r"^(\w+):\s*resb\b", t, re.M))
+            self.file_strings[f] = {}
+            self.file_dd[f] = {}
             for m in DB_RE.finditer(t):
+                self.file_strings[f].setdefault(m.group(1), parse_db(m.group(2)))
                 self.global_strings.setdefault(m.group(1), parse_db(m.group(2)))
             for m in DD_RE.finditer(t):
+                self.file_dd[f].setdefault(m.group(1), [x.strip() for x in m.group(2).split(",")])
                 self.global_dd.setdefault(m.group(1), [x.strip() for x in m.group(2).split(",")])
 
     def registrations(self):
@@ -324,15 +360,22 @@ class Dasm:
             return ("sym", src)
         return ("sym", src)
 
-    def enum_list(self, sym):
-        vals = self.global_dd.get(sym)
+    def enum_list(self, sym, f=None):
+        """The strings of a dd list of names; labels of the file f (the one that uses the list) first."""
+        local_dd = self.file_dd.get(f, {})
+        local = self.file_strings.get(f, {})
+        vals = local_dd.get(sym) or self.global_dd.get(sym)
         if not vals:
             return None
+        # the list's own file, where it is defined, is where its labels are
+        home = next((g for g, dd in self.file_dd.items() if sym in dd), None)
+        if sym not in local_dd and home is not None:
+            local = self.file_strings[home]
         out = []
         for v in vals:
             if v in ("0x0", "0"):
                 break
-            s = self.global_strings.get(v)
+            s = local.get(v, self.global_strings.get(v))
             if s is None:
                 return None
             out.append(s)
@@ -409,7 +452,7 @@ def stock_dasm(store, dasm, channels=None):
             elif kind == "string":
                 rec["default"] = a["v0"][1] if a["v0"][0] == "str" else None
             elif kind == "enum":
-                values = dasm.enum_list(a["list"][1]) if a["list"][0] == "sym" else None
+                values = dasm.enum_list(a["list"][1], f) if a["list"][0] == "sym" else None
                 idx = it("v0")
                 rec["values"] = values
                 if values and idx is not None and 0 <= idx < len(values):
@@ -492,77 +535,90 @@ def stock_runtime(store, dasm):
     return count
 
 
-def pe_sections(data):
-    """(virtual address, raw offset, raw size) of each section, and the image base."""
-    pe = struct.unpack_from("<I", data, 0x3C)[0]
-    count = struct.unpack_from("<H", data, pe + 6)[0]
-    opt = struct.unpack_from("<H", data, pe + 20)[0]
-    base = struct.unpack_from("<I", data, pe + 24 + 28)[0]
-    out = []
-    for i in range(count):
-        o = pe + 24 + opt + 40 * i
-        _, va, size, raw = struct.unpack_from("<IIII", data, o + 8)
-        out.append((base + va, raw, size))
-    return base, out
+def stock_winexe(store, exe, label):
+    """The Windows executable's own registrations (cod4_winexe.py) over the
+    disassembly's: its flags win, its string defaults and enum value lists are
+    taken as they are, and it fills in what the disassembly lacks (Windows-only
+    dvars). Returns statistics for the summary."""
+    import cod4_winexe
+    # names whose type a registration states (the disassembly's, or CoD4x's for the Windows-only ones
+    # such as r_autopriority, the only names the Windows Dvar_RegisterBool wrapper is called with)
+    known = {}
+    for k, v in store.items.items():
+        for s, reg in (("stock", "dasm"), ("cod4x", "cod4x")):
+            if v["src"].get(s, {}).get("reg") == reg and v["src"][s].get("type"):
+                known.setdefault(k, v["src"][s]["type"])
+    regs, funcs = cod4_winexe.registrations(exe, known)
+    by_name = OrderedDict()
+    for r in regs:
+        if r.get("name"):
+            by_name.setdefault(r["name"].lower(), []).append(r)
+    stats = OrderedDict([("register functions", len(funcs)), ("registrations", len(regs)),
+                         ("dvars", len(by_name)), ("flags agree with the dasm", 0), ("flags differ", []),
+                         ("new (not in the dasm)", [])])
 
-
-def exe_registrations(store, exe, label):
-    """Names the executable itself registers in code the disassembly lacks.
-
-    MSVC passes the name as an immediate (push / mov reg) a few bytes before
-    the call. A function is taken as a register function when it is called
-    with at least 20 names and 95 % of them are registered in the dasm; any
-    other name it is called with is registered too. Its flags are not read
-    from the machine code."""
-    _, sections = pe_sections(exe)
-
-    def off2va(off):
-        for va, raw, size in sections:
-            if raw <= off < raw + size:
-                return va + off - raw
-        return None
-
-    def va2off(v):
-        for va, raw, size in sections:
-            if va <= v < va + size:
-                return v - va + raw
-        return None
-
-    def name_at(v):
-        o = va2off(v)
-        if o is None or o == 0 or exe[o - 1] != 0:
+    def conv(r, v):
+        if v is None:
             return None
-        end = exe.find(b"\0", o, o + 80)
-        s = exe[o:end].decode("latin-1") if end > 0 else ""
-        return s if re.fullmatch(NAME_RE, s) else None
+        if r["type"] == "float":
+            return num(v)
+        if isinstance(v, list):
+            return None if None in v else " ".join(str(num(x)) for x in v)
+        if isinstance(v, int) and r["type"] == "int":
+            return num(v)
+        return v
 
-    _, text_raw, text_size = sections[0]
-    calls = {}
-    for i in range(text_raw, text_raw + text_size - 5):
-        if exe[i] not in (0x68, 0xB8, 0xB9, 0xBA, 0xBB, 0xBE, 0xBF):
-            continue
-        name = name_at(struct.unpack_from("<I", exe, i + 1)[0])
-        if name is None:
-            continue
-        k = exe.find(b"\xE8", i + 5, i + 17)
-        if k < 0:
-            continue
-        target = (off2va(k) + 5 + struct.unpack_from("<i", exe, k + 1)[0]) & 0xFFFFFFFF
-        calls.setdefault(target, []).append((name, off2va(i)))
-    count = 0
-    for target, names in calls.items():
-        registered = [n for n, _ in names if any(p[0] == "registration" for p in
-                                                  store.items.get(n.lower(), {}).get("proof", []))]
-        if len(names) < 20 or len(registered) < 0.95 * len(names):
-            continue
-        for name, at in names:
-            e = store.items.get(name.lower())
-            if e and any(p[0] == "registration" for p in e["proof"]):
+    for key, lst in by_name.items():
+        # flags: a re-registration in another function adds its flags (Dvar_Reregister); a second one in the
+        # same function is a branch (dedicated: CVAR_ROM only when started as a dedicated server)
+        flags, funcs_seen = None, set()
+        for r in lst:
+            if r["func"] in funcs_seen or r.get("flags") is None:
                 continue
-            store.add("stock", name, proof=("exe registration", label, "code at 0x%X: name passed to the register "
-                                            "function at 0x%X" % (at, target)))
-            count += 1
-    return count
+            funcs_seen.add(r["func"])
+            flags = (flags or 0) | r["flags"]
+        first = lst[0]
+        typed = next((r for r in lst if r.get("type")), first)
+        e = store.items.get(key)
+        dasm_src = e["src"].get("stock", {}) if e else {}
+        if not dasm_src.get("reg"):
+            stats["new (not in the dasm)"].append(first["name"])
+        elif dasm_src.get("flags") is not None and flags is not None:
+            if dasm_src["flags"] == flags:
+                stats["flags agree with the dasm"] += 1
+            else:
+                stats["flags differ"].append("%s 0x%X -> 0x%X" % (first["name"], dasm_src["flags"], flags))
+        ty = typed.get("type")
+        values = typed.get("values")
+        default = conv(typed, typed.get("default")) if ty else None
+        if ty == "enum":
+            # an index: shown as its value; a list built at run time (r_mode's resolutions) leaves it unknown
+            idx = typed.get("default")
+            default = values[idx] if values and isinstance(idx, int) and 0 <= idx < len(values) else None
+        proof = [("registration", label, "code at 0x%X" % r["va"]) for r in lst]
+        fields = {"reg": "exe", "type": ty, "flags": flags, "desc": typed.get("desc") or None,
+                  "default": default, "values": values}
+        if ty in ("int", "float", "vec2", "vec3", "vec4"):
+            fields["min"] = conv(typed, typed.get("min")) if ty in ("int", "float") else num(typed.get("min"))
+            fields["max"] = conv(typed, typed.get("max")) if ty in ("int", "float") else num(typed.get("max"))
+        store.add("stock", first["name"], proof=proof, **{k: v for k, v in fields.items() if k != "reg"})
+        src = store.items[key]["src"]["stock"]
+        if not src.get("reg"):
+            src["reg"] = "exe"
+        # the executable's flags are the PC's; its strings are read as they are (the disassembly's
+        # labels can point at the wrong string); numbers stay the disassembly's where it has them
+        if flags is not None:
+            src["flags"] = flags
+        if ty and not src.get("type"):
+            src["type"] = ty
+        if values and (not src.get("values") or len(src["values"]) == len(values)):
+            if src.get("values") and src.get("default") in src["values"]:
+                src["default"] = values[src["values"].index(src["default"])]
+            src["values"] = values
+        if ty == "string" and isinstance(default, str):
+            src["default"] = default
+        src["exe"] = True
+    return stats
 
 
 def string_proof(path, data, name, label):
@@ -583,10 +639,15 @@ MENU_RES = [
     r'\b(?:setfromdvar|openmenuondvar|openmenuondvarnot|setdvar|execondvar\w*)\b\s+"?(' + NAME_RE + r')"?',
     r'\b(?:exec|uiscript)\s+"[^"]*?\b(?:seta?|sets|setu|toggle)\s+(' + NAME_RE + r')',
 ]
+# GSC is case-insensitive (stock scripts write setclientdvar as often as setClientDvar); Promod's own
+# wrappers setDvarDefault / setServerDvarDefault / forceDvar take the name first too, and
+# promod/dvarmon.gsc watches a strTok list of names.
 GSC_RES = [
-    r'\b(?:getDvar|getDvarInt|getDvarFloat|setDvar|setClientDvar|setSavedDvar|makeDvarServerInfo|'
-    r'setDvarIfUninitialized)\s*\(\s*"(' + NAME_RE + r')"(?!\s*\+)',
-    r'\bsetClientDvars\s*\(([^;]*)\)',
+    re.compile(r'\b(?:getDvar|getDvarInt|getDvarFloat|setDvar|setClientDvar|setSavedDvar|makeDvarServerInfo|'
+               r'setDvarIfUninitialized|setDvarDefault|setServerDvarDefault|forceDvar)\s*\(\s*"(' + NAME_RE +
+               r')"(?!\s*\+)', re.I),
+    re.compile(r'\bsetClientDvars\s*\(([^;]*)\)', re.I),
+    re.compile(r'\bdvars\s*=\s*strTok\(\s*"([^"]+)"\s*,\s*"([^"])"\s*\)', re.I),
 ]
 CFG_RE = re.compile(r'^\s*(?:seta|sets|setu|set)\s+(' + NAME_RE + r')\s*(.*?)\s*$', re.I | re.M)
 
@@ -620,14 +681,17 @@ def scan_text(store, source, text, kind, label, cfg_defaults=False):
                 names.setdefault(m.group(1), line_of(text, m.start()))
     elif kind == "gsc":
         text = blank_comments(text)
-        for m in re.finditer(GSC_RES[0], text):
+        for m in GSC_RES[0].finditer(text):
             names.setdefault(m.group(1), line_of(text, m.start()))
-        for m in re.finditer(GSC_RES[1], text):           # setClientDvars( "a", 1, "b", 2 )
-            args = re.findall(r'"([^"]*)"|[^,]+', m.group(1))
+        for m in GSC_RES[1].finditer(text):               # setClientDvars( "a", 1, "b", 2 )
             parts = [p.strip() for p in m.group(1).split(",")]
             for i in range(0, len(parts), 2):
                 if re.fullmatch(r'"' + NAME_RE + r'"', parts[i]):
                     names.setdefault(parts[i][1:-1], line_of(text, m.start()))
+        for m in GSC_RES[2].finditer(text):               # dvars = strTok( "a|b|c", "|" )
+            for n in m.group(1).split(m.group(2)):
+                if re.fullmatch(NAME_RE, n.strip()):
+                    names.setdefault(n.strip(), line_of(text, m.start()))
     elif kind == "cfg":
         for m in CFG_RE.finditer(text):
             name = m.group(1)
@@ -693,7 +757,7 @@ def scan_ff_exports(store, ff_out, cod4):
             label = rel(ff_path) + ":" + inner
             if low.endswith(".menu"):
                 kind = "menu"
-            elif low.endswith(".gsc") and inner.lower().startswith("maps/mp/"):
+            elif low.endswith(".gsc"):          # maps/mp, maps/createart, maps/createfx, codescripts, mptype
                 kind = "gsc"
             elif low.endswith(".cfg"):
                 kind = "cfg"
@@ -799,10 +863,63 @@ C_KINDS = {"Bool": ("bool", 4), "Int": ("int", 6), "Float": ("float", 6), "Strin
            "Enum": ("enum", 5), "Color": ("color", 7), "Vec2": ("vec2", 7), "Vec3": ("vec3", 8), "Vec4": ("vec4", 9)}
 
 
-def cod4x_source(store, root, flag_changes):
-    count = 0
-    for p in glob.glob(os.path.join(root, "**", "*.c"), recursive=True):
-        t = open(p, encoding="latin-1").read()
+def dead_lines(text):
+    """Line numbers inside #if 0 (its #else / #elif part is live)."""
+    dead, stack = set(), []
+    for i, line in enumerate(text.split("\n"), 1):
+        m = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)", line)
+        if m:
+            kind, cond = m.group(1), m.group(2).strip()
+            if kind in ("if", "ifdef", "ifndef"):
+                stack.append(kind == "if" and cond in ("0", "(0)"))
+            elif kind in ("else", "elif") and stack:
+                stack[-1] = False
+            elif kind == "endif" and stack:
+                stack.pop()
+            continue
+        if any(stack):
+            dead.add(i)
+    return dead
+
+
+FUNC_RE = re.compile(r"^[A-Za-z_][\w \t\*]*?\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{", re.M)
+
+
+def cod4x_source(store, root, flag_changes, label="CoD4x"):
+    """Cvar_Register* calls of a CoD4x source tree, without the ones that are never built (#if 0) or
+    sit in a function nothing calls (sv_bot.c's SV_BotInitCvars: its only call is inside #if 0)."""
+    texts = {p: open(p, encoding="latin-1").read() for p in glob.glob(os.path.join(root, "**", "*.c"), recursive=True)}
+    dead = {p: dead_lines(t) for p, t in texts.items()}
+    # references are counted without comments (Quake-style headers name the function they describe)
+    plain = {p: blank_comments(t) for p, t in texts.items()}
+    # the hand-written assembly calls C functions too, and CoD4x hooks many into the engine by address
+    # (SetCall(0x..., Func)): any live reference counts, not only a call
+    others = {p: (re.sub(r";[^\n]*", "", t) if p.lower().endswith(".asm") else blank_comments(t))
+              for ext in ("*.cpp", "*.asm", "*.h") for p in glob.glob(os.path.join(root, "**", ext), recursive=True)
+              for t in [open(p, encoding="latin-1").read()]}
+    live_calls = {}
+
+    def called(func):
+        if func not in live_calls:
+            word = re.compile(r"\b" + re.escape(func) + r"\b")
+            head = re.compile(r"^[A-Za-z_][\w \t\*]*\b" + re.escape(func) + r"\s*\(")
+            n = 0
+            for p, t in list(plain.items()) + list(others.items()):
+                for m in word.finditer(t):
+                    if p in dead and line_of(t, m.start()) in dead[p]:
+                        continue
+                    line = t[t.rfind("\n", 0, m.start()) + 1:t.find("\n", m.start())]
+                    if head.match(line):
+                        continue        # its definition or a prototype (they start in column 0)
+                    n += 1
+            live_calls[func] = n > 0
+        return live_calls[func]
+
+    count, skipped = 0, []
+    for p, t in texts.items():
+        funcs = [(m.start(), m.group(1)) for m in FUNC_RE.finditer(plain[p])
+                 if m.group(1) not in ("if", "for", "while", "switch", "return", "sizeof")]
+        starts = [x[0] for x in funcs]
         for m in re.finditer(r"\bCvar_Register(Bool|Int|Float|String|Enum|Color|Vec2|Vec3|Vec4)\s*\(", t):
             args_text, end = call_args(t, m.end() - 1)
             if args_text is None:
@@ -811,30 +928,123 @@ def cod4x_source(store, root, flag_changes):
             kind, n = C_KINDS[m.group(1)]
             if len(a) != n or not re.fullmatch(r'"' + NAME_RE + r'"', a[0]):
                 continue
+            ln = line_of(t, m.start())
+            i = bisect.bisect_right(starts, m.start()) - 1
+            func = funcs[i][1] if i >= 0 else None
+            if ln in dead[p] or (func and func != "main" and not called(func)):
+                skipped.append("%s (%s:%d)" % (a[0][1:-1], rel(p), ln))
+                continue
             rec = {"reg": "cod4x", "type": kind, "flags": c_flags(a[-2]), "desc": c_value(a[-1])}
+            cond = re.fullmatch(r"\s*(\w+)\s*\?\s*(.+?)\s*:\s*(.+?)\s*", a[-2])
+            if cond and c_flags(cond.group(2)) is not None and c_flags(cond.group(3)) is not None:
+                # com_securemode ? CVAR_INIT : 0: the flags without the condition, and the ones it adds
+                rec["flags"] = c_flags(cond.group(3))
+                rec["flagsIf"] = (cond.group(1), c_flags(cond.group(2)))
             if kind in ("bool", "string"):
                 rec["default"] = c_value(a[1])
             elif kind in ("int", "float"):
                 rec.update(default=c_value(a[1]), min=c_value(a[2]), max=c_value(a[3]))
-            store.add("cod4x", a[0][1:-1], proof=("registration", rel(p), "line %d" % line_of(t, m.start())), **rec)
+            store.add("cod4x", a[0][1:-1], proof=("registration", rel(p), "line %d" % ln), **rec)
             count += 1
-        # Cvar_AddFlags(var, CVAR_ROM) / Cvar_ClearFlags(var, ...): which dvar is
-        # the variable? Its registration in the same file says.
+        # Cvar_AddFlags(var, CVAR_ROM) / Cvar_ClearFlags(var, ...): which dvar is the variable? Its
+        # registration in the same file says. A flag added and cleared again later is only temporary
+        # (dedicated: read-only while CoD4x runs the profile's config, common.c).
+        changes = []
         for m in re.finditer(r"\bCvar_(AddFlags|ClearFlags)\s*\(\s*(\w+)\s*,\s*([^)]+)\)", t):
+            if line_of(t, m.start()) in dead[p]:
+                continue
             reg = re.search(r"\b" + re.escape(m.group(2)) + r"\s*=\s*Cvar_Register\w*\s*\(\s*\"(" + NAME_RE + r")\"", t)
             if reg:
-                flag_changes.append((reg.group(1), m.group(1), c_flags(m.group(3)),
-                                     (rel(p), "line %d" % line_of(t, m.start()))))
+                changes.append((reg.group(1), m.group(1), c_flags(m.group(3)),
+                                (rel(p), "line %d" % line_of(t, m.start())), label))
+        for c in changes:
+            later = int(c[3][1].split()[1])
+            undone = any(d[0] == c[0] and d[1] == "ClearFlags" and d[2] == c[2] and int(d[3][1].split()[1]) > later
+                         for d in changes)
+            if c[1] == "AddFlags" and not undone:
+                flag_changes.append(c)
+    return count, skipped
+
+
+# --------------------------------------------------------------------------
+# stock: the names the gametype scripts build
+# --------------------------------------------------------------------------
+
+# _globallogic.gsc's register functions: the name's suffix and how the script reads the value
+REGISTER_FUNCS = OrderedDict([("registerTimeLimitDvar", ("timelimit", "getDvarFloat")),
+                              ("registerScoreLimitDvar", ("scorelimit", "getDvarInt")),
+                              ("registerRoundLimitDvar", ("roundlimit", "getDvarInt")),
+                              ("registerNumLivesDvar", ("numlives", "getDvarInt")),
+                              ("registerRoundSwitchDvar", ("roundswitch", "getDvarInt")),
+                              ("registerWinLimitDvar", ("winlimit", "getDvarInt"))])
+
+
+def gametype_dvars(store, ff_out, cod4):
+    """scr_<gametype>_<limit>: _globallogic.gsc builds the name as "scr_" + gametype + "_timelimit"
+    (and so on) when a gametype script calls register*Dvar( level.gameType or "name", default, min,
+    max ); the respawn delays it reads as "scr_" + level.gameType + "_playerrespawndelay". Listed per
+    stock gametype, with the default and range the script sets, and marked as generated."""
+    folder = os.path.join(ff_out, "common_mp", "raw", "maps", "mp", "gametypes")
+    ff_path = find_ff(cod4, "common_mp")
+    logic_path = os.path.join(folder, "_globallogic.gsc")
+    if not os.path.isfile(logic_path) or ff_path is None:
+        return 0
+    logic = blank_comments(open(logic_path, encoding="latin-1").read())
+    label = rel(ff_path) + ":maps/mp/gametypes/"
+    built = {f: v for f, v in REGISTER_FUNCS.items()
+             if re.search(r'"scr_"\s*\+\s*\w+\s*\+\s*"_' + v[0] + '"', logic)}
+    count, gametypes = 0, []
+    for p in sorted(glob.glob(os.path.join(folder, "*.gsc"))):
+        gt = os.path.basename(p)[:-4]
+        if gt.startswith("_"):
+            continue
+        gametypes.append(gt)
+        t = blank_comments(open(p, encoding="latin-1").read())
+        for m in re.finditer(r'\b(register\w+Dvar)\s*\(\s*("\w+"|level\.gameType)\s*,\s*([^,]+),\s*([^,]+),\s*([^)]+)\)', t):
+            if m.group(1) not in built:
+                continue
+            suffix, reader = built[m.group(1)]
+            g = gt if m.group(2) == "level.gameType" else m.group(2).strip('"')
+            default, low, high = (c_value(x) for x in m.groups()[2:])
+            store.add("stock", "scr_%s_%s" % (g, suffix), reg="gsc", default=default, min=low, max=high,
+                      desc='Generated name: "scr_" + gametype + "_%s", set up by %s.gsc for %s with %s in '
+                           '_globallogic.gsc (default and range from that call; the script reads it with %s).'
+                           % (suffix, gt, g, m.group(1), reader),
+                      proof=("script", label + os.path.basename(p), "line %d" % line_of(t, m.start())))
+            count += 1
+    for m in re.finditer(r'\b(getDvar\w*)\s*\(\s*"scr_"\s*\+\s*level\.gameType\s*\+\s*"_(\w+)"\s*\)', logic, re.I):
+        for gt in gametypes:
+            store.add("stock", "scr_%s_%s" % (gt, m.group(2)), reg="gsc",
+                      desc='Generated name: "scr_" + level.gameType + "_%s", read by _globallogic.gsc with %s '
+                           '(for %s); nothing sets a default.' % (m.group(2), m.group(1), gt),
+                      proof=("script", label + "_globallogic.gsc", "line %d" % line_of(logic, m.start())))
+            count += 1
     return count
 
 
 # --------------------------------------------------------------------------
-# Promod X
+# Promod
 # --------------------------------------------------------------------------
 
-def promod_source(store, root, enforce):
+# An enforcer: shown (and the screen blocked) for a player who is not spectating, without sv_cheats
+ENFORCER_SIG = re.compile(r'!\s*dvarint\(\s*"?sv_cheats"?\s*\)\s*&&\s*team\(\s*"?name"?\s*\)\s*!=\s*"TEAM_SPECTATOR"', re.I)
+ENFORCER_TEST = re.compile(r'dvar(?:int|float|bool|string)\s*\(\s*"?(' + NAME_RE + r')"?\s*\)\s*'
+                           r'(?:(!=|==|>=|<=|>|<)\s*("[^"]*"|-?[\d.]+|dvar\w+\s*\(\s*"?' + NAME_RE + r'"?\s*\)))?', re.I)
+
+
+def promod_version(root, fallback):
+    """'Promod 2.91' from the newest game["PROMOD_VERSION"] the scripts set."""
+    found = []
+    for p in glob.glob(os.path.join(root, "**", "*.gsc"), recursive=True):
+        found += re.findall(r'PROMOD_VERSION"\s*\]\s*=\s*"[^"]*?V(\d+\.\d+)"', open(p, encoding="latin-1").read())
+    return "Promod " + max(found, key=float) if found else fallback
+
+
+def promod_source(store, root, enforce, version):
+    """Scripts, menus and configs; the enforcer conditions of the menus (enforce: lower-case name ->
+    {version: {"tests": [(op, value)], "ref": file:line}})."""
     count = 0
-    for p in glob.glob(os.path.join(root, "**", "*"), recursive=True):
+    for p in sorted(glob.glob(os.path.join(root, "**", "*"), recursive=True)):
         low = p.lower()
         if low.endswith(".gsc"):
             kind = "gsc"
@@ -846,75 +1056,147 @@ def promod_source(store, root, enforce):
             continue
         t = open(p, encoding="latin-1").read()
         count += scan_text(store, "promod", t, kind, rel(p))
-        if kind == "menu":
-            # the enforcer conditions: dvarint( x ) / dvarfloat( x ) inside them
-            for m in re.finditer(r"#define\s+(\w*ENFORCER\w*)\s+(.+)", t):
-                for d in re.finditer(r"dvar(?:int|float|string|bool)\s*\(\s*(" + NAME_RE + r")\s*\)", m.group(2)):
-                    if d.group(1).lower() == "sv_cheats":
-                        continue
-                    enforce.setdefault(d.group(1).lower(), (d.group(1), m.group(1), rel(p),
-                                                            "line %d" % line_of(t, m.start())))
-                    store.add("promod", d.group(1), seen="menu",
-                              proof=("menu", rel(p), "line %d" % line_of(t, m.start())))
+        if kind != "menu":
+            continue
+        # Promod X: #define DVAR_ENFORCER ( ... ); the current version's exported menus have the
+        # macros expanded: visible when ( ( ! dvarint( "sv_cheats" ) && ... ) )
+        bodies = [(m.group(1), m.start()) for m in re.finditer(r"#define\s+\w*ENFORCER\w*\s+(.+)", t)]
+        bodies += [(m.group(1), m.start()) for m in re.finditer(r"\bvisible\s+when\s*(\(.*\))", t)]
+        for body, pos in bodies:
+            if not ENFORCER_SIG.search(body):
+                continue
+            where = (rel(p), "line %d" % line_of(t, pos))
+            for d in ENFORCER_TEST.finditer(body):
+                name, op, value = d.group(1), d.group(2), d.group(3)
+                if name.lower() == "sv_cheats":
+                    continue
+                tests = [(op, (value or "").strip('"'))]
+                other = re.match(r"dvar\w+\s*\(\s*\"?(" + NAME_RE + r")", value or "")
+                if other:
+                    tests = [("==", other.group(1))]
+                    # the other side of the equality is just as enforced
+                    rec2 = enforce.setdefault(other.group(1).lower(), OrderedDict()).setdefault(
+                        version, {"tests": [], "ref": "%s:%s" % (where[0], where[1].replace("line ", ""))})
+                    if ("==", name) not in rec2["tests"]:
+                        rec2["tests"].append(("==", name))
+                    store.add("promod", other.group(1), seen="menu", proof=("menu",) + where)
+                rec = enforce.setdefault(name.lower(), OrderedDict()).setdefault(
+                    version, {"tests": [], "ref": "%s:%s" % (where[0], where[1].replace("line ", ""))})
+                for x in tests:
+                    if x not in rec["tests"]:
+                        rec["tests"].append(x)
+                store.add("promod", name, seen="menu", proof=("menu",) + where)
     return count
+
+
+def requirement(tests, store):
+    """The value an enforcer wants, as "is not 125" / "is outside 125 to 250" / "is not equal to x"."""
+    ops = {}
+    for op, v in tests:
+        ops.setdefault(op, []).append(v)
+    if "==" in ops:
+        other = ops["=="][0]
+        return "is not equal to " + store.items.get(other.lower(), {}).get("name", other)
+    if "<" in ops and ">" in ops:
+        return "is outside %s to %s" % (ops["<"][0], ops[">"][0])
+    if "!=" in ops:
+        return "is not " + ops["!="][0]
+    if None in ops:
+        return "is not 0"
+    return "fails " + ", ".join("%s %s" % (op, v[0]) for op, v in ops.items())
 
 
 # --------------------------------------------------------------------------
 # merge
 # --------------------------------------------------------------------------
 
-PROOF_ORDER = ["registration", "exe registration", "channel list", "engine use", "config", "script", "menu", "string"]
+PROOF_ORDER = ["registration", "channel list", "engine use", "config", "script", "menu", "string"]
 MAX_PROOFS = 3
 
 
-def protection(e, flags, stock_flags, cod4x_flags, flag_changes, enforce):
+def protection(e, flags, stock_flags, cod4x_flags, flag_changes, enforce, versions, store):
     """(type, reason, reference) for the dvar, or None when it has none."""
     name = e["name"]
-    reg_proof = next((p for p in e["proof"] if p[0] == "registration"), None)
-    ref = (reg_proof[1] + ":" + reg_proof[2].replace("line ", "")) if reg_proof else None
-    stock_reg = next((p for p in e["proof"] if p[0] == "registration" and "cod4_dasm" in p[1]), None)
-    stock_ref = (stock_reg[1] + ":" + stock_reg[2].replace("line ", "")) if stock_reg else None
-    x_reg = next((p for p in e["proof"] if p[0] == "registration" and p[1].startswith("cod4x")), None)
-    x_ref = (x_reg[1] + ":" + x_reg[2].replace("line ", "")) if x_reg else None
-    changes = [c for c in flag_changes if c[0].lower() == name.lower()]
-    notes = []
+    regs = [p for p in e["proof"] if p[0] == "registration"]
+
+    def ref_of(p):
+        return p[1] + ":" + p[2].replace("line ", "").replace("code at ", "") if p else None
+    exe_reg = next((p for p in regs if "iw3mp" in p[1]), None)
+    dasm_reg = next((p for p in regs if p[1].startswith("cod4_dasm")), None)
+    stock_ref = ref_of(exe_reg or dasm_reg)
+    x_regs = [p for p in regs if p[1].startswith("cod4x")]
+    x_ref = ref_of(x_regs[0] if x_regs else None)
+    x_who = "the CoD4x server" if x_regs and all(p[1].startswith("cod4x_server") for p in x_regs) else "CoD4x"
+    ref = stock_ref if stock_flags is not None else x_ref
+    key = name.lower()
 
     if stock_flags is not None and stock_flags & CHEAT:
         if cod4x_flags is not None and not cod4x_flags & CHEAT:
-            return ("CoD4x", "Registered with CVAR_CHEAT (0x80) in stock 1.7, but CoD4x registers it without the "
-                             "flag: changeable without sv_cheats on CoD4x.", x_ref)
+            return ("CoD4x", "Registered with CVAR_CHEAT (0x80) in stock 1.7, but %s registers it without the "
+                             "flag: changeable without sv_cheats on CoD4x." % x_who, x_ref)
         return ("Engine", "Registered with CVAR_CHEAT (0x80) in the stock 1.7 binary. Only works with sv_cheats 1.",
                 stock_ref)
     if cod4x_flags is not None and cod4x_flags & CHEAT:
-        return ("CoD4x", "Registered with CVAR_CHEAT (0x80) by CoD4x. Only works with sv_cheats 1.", x_ref)
-    if name.lower() in enforce:
-        _, macro, path, line = enforce[name.lower()]
-        return ("Promod", "Promod X blocks the screen (%s in hud.menu) while this has the wrong value; "
-                          "no cheat flag." % macro, path + ":" + line.replace("line ", ""))
-    for c in changes:
-        if c[1] == "AddFlags" and c[2] is not None and c[2] & ROM:
+        return ("CoD4x", "Registered with CVAR_CHEAT (0x80) by %s. Only works with sv_cheats 1." % x_who, x_ref)
+    if key in enforce:
+        info = enforce[key]
+        order = [v for v in versions if v in info] + [v for v in info if v not in versions]
+        reqs = OrderedDict((v, requirement(info[v]["tests"], store)) for v in order)
+        items = list(reqs.items())
+        if len(set(reqs.values())) == 1:
+            text = "%s %s the screen while it %s; no cheat flag." % (
+                " and ".join(order), "blocks" if len(order) == 1 else "block", items[0][1])
+        else:
+            text = "%s blocks the screen while it %s (%s); no cheat flag." % (
+                items[0][0], items[0][1], "; ".join("%s: while it %s" % (v, r) for v, r in items[1:]))
+        return ("Promod", text, info[order[0]]["ref"])
+    for c in flag_changes:
+        if c[0].lower() == key and c[1] == "AddFlags" and c[2] is not None and c[2] & ROM:
             return ("Read-only", "CoD4x makes it read-only (CVAR_ROM).", c[3][0] + ":" + c[3][1].replace("line ", ""))
     if flags is not None and flags & ROM:
-        return ("Read-only", "Registered read-only (CVAR_ROM): only the game itself sets it.", ref)
+        note = ""
+        if stock_flags is not None and cod4x_flags is not None and not cod4x_flags & ROM:
+            note = " On CoD4x, %s registers it without CVAR_ROM, so there it can be set." % x_who
+        return ("Read-only", "Registered read-only (CVAR_ROM): only the game itself sets it." + note, ref)
     if flags is not None and flags & INIT:
-        return ("Init only", "Registered with CVAR_INIT: can only be set on the command line at start.", ref)
+        note = ""
+        if stock_flags is not None and cod4x_flags is not None and not cod4x_flags & INIT:
+            note = " On CoD4x, %s registers it without CVAR_INIT." % x_who
+        return ("Init only", "Registered with CVAR_INIT: can only be set on the command line at start." + note, ref)
+    cond = store.items.get(key, {}).get("src", {}).get("cod4x", {}).get("flagsIf")
+    if cond and cond[1] & (ROM | INIT) and not (flags or 0) & (ROM | INIT):
+        kind = "Read-only" if cond[1] & ROM else "Init only"
+        return (kind, "%s registers it with %s only while %s is set: then it can %s; otherwise it has no such "
+                      "flag." % (x_who[0].upper() + x_who[1:], "CVAR_ROM" if cond[1] & ROM else "CVAR_INIT", cond[0],
+                                 "not be set" if cond[1] & ROM else "only be set on the command line at start"), x_ref)
+    if stock_flags is not None and cod4x_flags is not None:
+        if cod4x_flags & ROM:
+            return ("Read-only", "Registered read-only (CVAR_ROM) by %s: only the game itself sets it; stock 1.7 "
+                                 "does not make it read-only." % x_who, x_ref)
+        if cod4x_flags & INIT:
+            return ("Init only", "Registered with CVAR_INIT by %s: can only be set on the command line at start; "
+                                 "stock 1.7 does not have the flag." % x_who, x_ref)
     if flags is None:
-        if any(p[0] == "exe registration" for p in e["proof"]):
-            return ("unknown", "Registered by iw3mp.exe in code the disassembly does not cover; its flags "
-                               "are not known.", None)
+        if regs:
+            return ("unknown", "Registered, but its flags could not be read from the sources.", ref_of(regs[0]))
         if any(p[0] in ("string", "engine use") for p in e["proof"]):
-            return ("unknown", "The stock binary uses this name, but no registration with flags was found "
-                               "in the CoD4 sources.", None)
-        return ("unknown", "Only scripts, menus or configs use this name; no registration with flags was "
-                           "found in the CoD4 sources.", None)
+            return ("Script", "Nothing registers it, neither the stock 1.7 binary (Windows or Mac) nor CoD4x: the "
+                              "engine only reads or sets it by name, and set, a script or a menu creates it at run "
+                              "time. Such a dvar has no flags, so it is not cheat protected.", None)
+        return ("Script", "Nothing registers it, neither the stock 1.7 binary (Windows or Mac) nor CoD4x: only "
+                          "scripts, menus or configs use it, and set or setDvar creates it at run time. Such a dvar "
+                          "has no flags, so it is not cheat protected.", None)
     return None
 
 
 def build(args):
+    current = promod_version(args.promod_current, "Promod (current)") if args.promod_current else None
     ROOTS[:] = [(os.path.abspath(args.cod4), "cod4"), (os.path.abspath(args.dasm), "cod4_dasm"),
                 (os.path.abspath(args.cod4x), "cod4x"), (os.path.abspath(args.promod), "promod_x")]
     if args.cod4x_server:
         ROOTS.append((os.path.abspath(args.cod4x_server), "cod4x_server"))
+    if current:
+        ROOTS.append((os.path.abspath(args.promod_current), "promod_" + current.split()[-1].replace(".", "")))
     store = Store()
     report = OrderedDict()
     dasm = Dasm(args.dasm)
@@ -922,18 +1204,30 @@ def build(args):
     report["stock runtime names"] = stock_runtime(store, dasm)
     report["stock names used by the engine"] = stock_by_name(store, dasm)
     report["fast file names (stock / cod4x)"] = scan_ff_exports(store, args.ff_out, args.cod4)
+    report["generated scr_<gametype>_* names"] = gametype_dvars(store, args.ff_out, args.cod4)
     flag_changes = []
-    report["cod4x client registrations"] = cod4x_source(store, args.cod4x, flag_changes)
+    n, skipped = cod4x_source(store, args.cod4x, flag_changes)
+    report["cod4x client registrations"] = n
+    report["cod4x client: never built or never called"] = skipped
     if args.cod4x_server:
-        report["cod4x server registrations"] = cod4x_source(store, os.path.join(args.cod4x_server, "src"), flag_changes)
-    enforce = OrderedDict()
-    report["promod names"] = promod_source(store, args.promod, enforce)
-
+        n, skipped = cod4x_source(store, os.path.join(args.cod4x_server, "src"), flag_changes, "CoD4x server")
+        report["cod4x server registrations"] = n
+        report["cod4x server: never built or never called"] = skipped
     exe_path = os.path.join(args.cod4, "iw3mp.exe.73a846.org")
     if not os.path.exists(exe_path):
         exe_path = os.path.join(args.cod4, "iw3mp.exe")
     exe = open(exe_path, "rb").read()
-    report["stock exe registrations (not in the dasm)"] = exe_registrations(store, exe, rel(exe_path))
+    report["stock Windows exe"] = stock_winexe(store, exe, rel(exe_path))
+    enforce = OrderedDict()
+    versions = []
+    if current:
+        report[current + " names"] = promod_source(store, args.promod_current, enforce, current)
+        versions.append(current)
+    report["Promod X names"] = promod_source(store, args.promod, enforce, "Promod X")
+    versions.append("Promod X")
+    report["Promod enforced"] = len(enforce)
+    report["temporary flag changes ignored / kept"] = [c[0] + " " + c[1] for c in flag_changes]
+
     for key, e in store.items.items():
         if not any(p[0] in ("registration",) for p in e["proof"]):
             sp = string_proof(exe_path, exe, e["name"], rel(exe_path))
@@ -951,9 +1245,9 @@ def build(args):
         stock_flags = src.get("stock", {}).get("flags")
         cod4x_flags = src.get("cod4x", {}).get("flags")
         flags = stock_flags if stock_flags is not None else cod4x_flags
-        prot = protection(e, flags, stock_flags, cod4x_flags, flag_changes, enforce)
+        prot = protection(e, flags, stock_flags, cod4x_flags, flag_changes, enforce, versions, store)
         default = main.get("default")
-        default_from = order[0] if default is not None and order else None
+        default_from = (order[0] + (" gsc" if main.get("reg") == "gsc" else "")) if default is not None and order else None
         if default is None:
             for s in ("stock", "promod", "cod4x"):
                 if src.get(s, {}).get("cfgDefault") is not None:
@@ -977,6 +1271,8 @@ def build(args):
         item["c"] = None if flags is None else bool(flags & CHEAT) or bool(cod4x_flags and cod4x_flags & CHEAT)
         if prot and prot[0] == "CoD4x" and "without the flag" in prot[1]:
             item["c"] = False
+        if prot and prot[0] == "Script":
+            item["c"] = False
         item["x"] = alt or None
         item["ds"] = main.get("desc") or next((src[s].get("desc") for s in order if src[s].get("desc")), None)
         if prot:
@@ -989,7 +1285,38 @@ def build(args):
         proofs[e["name"]] = [list(p) for p in sorted(keep[:max(MAX_PROOFS, len(first))],
                                                      key=lambda p: PROOF_ORDER.index(p[0]))]
     report["removed (no proof)"] = removed
+    report["dvars"] = len(entries)
     return entries, proofs, report
+
+
+def write_data(path, entries):
+    """window.COD4_DVARS as the page uses it, written compactly: each protection reason once (R), an
+    entry's p as [index into R, reference]; a few lines at load turn p back into [type, reason, ref]."""
+    reasons, compact = OrderedDict(), []
+    for item in entries:
+        item = OrderedDict(item)
+        if "p" in item:
+            idx = reasons.setdefault((item["p"][0], item["p"][1]), len(reasons))
+            item["p"] = [idx] + ([item["p"][2]] if item["p"][2] else [])
+        compact.append(item)
+    body = json.dumps(compact, ensure_ascii=False, separators=(",", ":")).replace("},{", "},\n{")
+    table = json.dumps([list(r) for r in reasons], ensure_ascii=False, separators=(",", ":")).replace('"],["', '"],\n["')
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("/*\n * CoD4 dvars: stock 1.7, CoD4x and Promod. Generated by tools/build-cod4-dvars.py;\n"
+                 " * do not edit by hand.\n *\n"
+                 " * n name, s sources, t type, d default (dn: where it comes from; \"stock gsc\": the gametype\n"
+                 " * script's own call), mn / mx min / max (\"inf\" / \"-inf\" where the engine sets no limit),\n"
+                 " * v enum values, f flags, c cheat protected (from registration flags only; false for a dvar\n"
+                 " * nothing registers; missing: unknown), x other sources' default / min / max where they\n"
+                 " * differ, ds description (the game's own), p protection: [type, reason, source reference].\n"
+                 " * In this file p is [index into the reasons, reference]; the function below turns it back\n"
+                 " * into [type, reason, reference] when the file loads. Proofs: dvars-proof.json.\n */\n")
+        fh.write("window.COD4_DVARS = (function (reasons, dvars)\n{\n"
+                 "\tdvars.forEach(function (e)\n\t{\n"
+                 "\t\tif (e.p)\n\t\t{\n"
+                 "\t\t\tvar r = reasons[e.p[0]];\n"
+                 "\t\t\te.p = [r[0], r[1], e.p.length > 1 ? e.p[1] : null];\n"
+                 "\t\t}\n\t});\n\treturn dvars;\n})(" + table + ",\n" + body + ");\n")
 
 
 def main():
@@ -997,8 +1324,9 @@ def main():
     ap.add_argument("--cod4", required=True, help="CoD4 install (iw3mp.exe, zone/)")
     ap.add_argument("--dasm", required=True, help="cod4_dasm/src of the CoD4x server repository")
     ap.add_argument("--cod4x", required=True, help="CoD4x client source")
-    ap.add_argument("--cod4x-server", help="CoD4x server repository (optional: its src/ registrations)")
+    ap.add_argument("--cod4x-server", help="CoD4x server repository (its src/ registrations)")
     ap.add_argument("--promod", required=True, help="Promod X source")
+    ap.add_argument("--promod-current", help="source tree of the current Promod (e.g. 2.91)")
     ap.add_argument("--ff-out", required=True, help="cod4-ff output folder with the install's fast files exported")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "js", "cod4",
                                                   "dvars-data.js"))
@@ -1006,16 +1334,7 @@ def main():
     ap.add_argument("--summary")
     args = ap.parse_args()
     entries, proofs, report = build(args)
-    body = json.dumps(entries, ensure_ascii=False, separators=(",", ":")).replace("},{", "},\n{")
-    with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write("/*\n * CoD4 dvars: stock 1.7, CoD4x and Promod X. Generated by tools/build-cod4-dvars.py;\n"
-                 " * do not edit by hand.\n *\n"
-                 " * n name, s sources, t type, d default (dn: where it comes from), mn / mx min / max\n"
-                 " * (\"inf\" / \"-inf\" where the engine sets no limit), v enum values, f flags,\n"
-                 " * c cheat protected (from registration flags only; missing: unknown),\n"
-                 " * x other sources' default / min / max where they differ, ds description (the game's own),\n"
-                 " * p protection: [type, reason, source reference]. Proofs: dvars-proof.json.\n */\n")
-        fh.write("window.COD4_DVARS = " + body + ";\n")
+    write_data(args.out, entries)
     proof_out = args.proof_out or os.path.join(os.path.dirname(os.path.abspath(args.out)), "dvars-proof.json")
     with open(proof_out, "w", encoding="utf-8", newline="\n") as fh:
         doc = OrderedDict([("about", "Where each dvar of dvars-data.js was found: [kind, file, place], strongest "
@@ -1023,7 +1342,7 @@ def main():
         fh.write(json.dumps(doc, ensure_ascii=False, separators=(",", ":")).replace('],"', '],\n"') + "\n")
     if args.summary:
         json.dump(report, open(args.summary, "w", encoding="utf-8"), indent=1)
-    print(json.dumps(report, indent=1, ensure_ascii=False)[:3000])
+    print(json.dumps(report, indent=1, ensure_ascii=False)[:4000])
 
 
 if __name__ == "__main__":

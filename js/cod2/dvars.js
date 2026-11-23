@@ -6,7 +6,8 @@ window.DvarTable({
 	data: window.COD2_DVARS,
 	panel: "panel-cod2-dvars",
 	prefix: "d2",
-	sources: { stock: "stock", cod2x: "CoD2x", zpam: "zPAM", cod2rev: "CoD2rev server" },
+	// "server" only labels a note under the default: the stock Linux dedicated server's own value
+	sources: { stock: "stock", cod2x: "CoD2x", zpam: "zPAM", cod2rev: "CoD2rev server", server: "stock server" },
 	defaultFrom: {
 		"stock cfg": "Set by the game's default_mp.cfg; the engine does not register it",
 		"zpam cfg": "Set by zPAM's default_mp.cfg",
@@ -19,7 +20,9 @@ window.DvarTable({
 		"CoD2x enforced": { show: "enforced", label: "CoD2x enforced", title: "CoD2x enforced" },
 		"set by zPAM": { show: "tag", label: "set by zPAM", title: "Set by zPAM" },
 		"Read-only": { show: "info", title: "Read-only" },
+		"Read-only after start": { show: "info", title: "Read-only after start" },
 		"Write-protected": { show: "info", title: "Write-protected" },
-		"zPAM rules": { show: "info", title: "zPAM rules" }
+		"zPAM rules": { show: "info", title: "zPAM rules" },
+		"Script": { show: "info", title: "Script / config only" }
 	}
 });
