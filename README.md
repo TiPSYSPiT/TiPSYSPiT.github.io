@@ -191,7 +191,7 @@ on Backlot, Citystreets, Crash, Crossfire and Strike.
   The spawns are the S&D spawn point nearest the spawns' middle; A, B and mid
   are where the players of a recorded match stood most often there.
 
-### demos
+### demo viewer
 
 A link to the [CoD4 demo viewer](https://tipsyspit.github.io/cod4-demo/), a separate
 tool that loads a demo file in the browser and lays out what is in it.
@@ -423,7 +423,7 @@ filters for the source and the category.
 - `tools/build-cod2-rcon.py` builds `js/cod2/rcon-data.js` from a CoD2 install,
   the CoD2x source and the zPAM source; it stops if a command can't be proven.
 
-### demos
+### demo viewer
 
 A link to the [CoD2 demo viewer](https://tipsyspit.github.io/cod2-demo/), a separate
 tool that replays a CoD2 demo in the browser, top-down in 2D or in the real map in 3D.

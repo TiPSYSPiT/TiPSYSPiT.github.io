@@ -304,53 +304,58 @@
 				into your config. The preview draws the compass the way the game does, from the game's own
 				images, map corners and compass range.</p>
 
-			<div class="card mm-card">
-				<div id="mm-options"></div>
+			<div class="mm-layout">
+				<div class="card mm-card" role="group" aria-labelledby="mm-config-title">
+					<div class="kf-out-head mm-config-head">
+						<span class="kf-out-title" id="mm-config-title">Configurator</span>
+					</div>
+					<div id="mm-options"></div>
 
-				<details class="mm-advanced">
-					<summary class="mm-advanced-head">Advanced</summary>
-					<div id="mm-options-advanced"></div>
-				</details>
+					<details class="mm-advanced">
+						<summary class="mm-advanced-head">Advanced</summary>
+						<div id="mm-options-advanced"></div>
+					</details>
 
-				<div class="actions">
-					<div class="tools">
-						<button class="btn" type="button" id="mm-reset">Reset</button>
+					<div class="actions">
+						<div class="tools">
+							<button class="btn" type="button" id="mm-reset">Reset</button>
+						</div>
 					</div>
 				</div>
-			</div>
 
-			<div class="kf-out">
-				<div class="kf-out-head">
-					<span class="kf-out-title">Minimap preview</span>
+				<div class="kf-out mm-view">
+					<div class="kf-out-head">
+						<span class="kf-out-title">Minimap preview</span>
+					</div>
+
+					<div class="mm-scene">
+						<label class="mm-field">
+							<span class="mm-field-label">Map</span>
+							<select class="mm-select" id="mm-map"></select>
+						</label>
+						<label class="mm-field">
+							<span class="mm-field-label">Position</span>
+							<select class="mm-select" id="mm-pos">
+								<option value="attackers">Attacker spawn</option>
+								<option value="defenders">Defender spawn</option>
+								<option value="a">Bombsite A</option>
+								<option value="b">Bombsite B</option>
+							</select>
+						</label>
+						<label class="mm-field mm-field-facing">
+							<span class="mm-field-label">Facing</span>
+							<input class="mm-range" type="range" id="mm-facing" min="0" max="359" step="1" value="0">
+							<output class="mm-facing-out" id="mm-facing-out" for="mm-facing">0&deg; N</output>
+						</label>
+					</div>
+
+					<div class="mm-stage" id="mm-stage">
+						<canvas class="mm-canvas" id="mm-canvas" role="img" aria-label="Minimap preview"></canvas>
+						<p class="mm-status" id="mm-status" hidden></p>
+					</div>
+
+					<p class="mm-note" id="mm-note"></p>
 				</div>
-
-				<div class="mm-scene">
-					<label class="mm-field">
-						<span class="mm-field-label">Map</span>
-						<select class="mm-select" id="mm-map"></select>
-					</label>
-					<label class="mm-field">
-						<span class="mm-field-label">Position</span>
-						<select class="mm-select" id="mm-pos">
-							<option value="attackers">Attacker spawn</option>
-							<option value="defenders">Defender spawn</option>
-							<option value="a">Bombsite A</option>
-							<option value="b">Bombsite B</option>
-						</select>
-					</label>
-					<label class="mm-field mm-field-facing">
-						<span class="mm-field-label">Facing</span>
-						<input class="mm-range" type="range" id="mm-facing" min="0" max="359" step="1" value="0">
-						<output class="mm-facing-out" id="mm-facing-out" for="mm-facing">0&deg; N</output>
-					</label>
-				</div>
-
-				<div class="mm-stage" id="mm-stage">
-					<canvas class="mm-canvas" id="mm-canvas" role="img" aria-label="Minimap preview"></canvas>
-					<p class="mm-status" id="mm-status" hidden></p>
-				</div>
-
-				<p class="mm-note" id="mm-note"></p>
 			</div>
 
 			<p class="hint" id="mm-hint" role="status"></p>

@@ -772,6 +772,50 @@ a:hover
 
 /* ---------- minimap generator ---------- */
 
+/* Configurator and preview: one column (Configurator, then the preview), or
+   from 1200px the Configurator left (about 40 %) and the preview right (about
+   60 %), held in view while the settings scroll; its picture (always 4:3)
+   gets no taller than the window allows. Console commands below both. */
+.mm-layout
+{
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+	align-items: start;
+}
+
+.mm-layout > *
+{
+	min-width: 0;
+	margin-top: 0;
+}
+
+.mm-config-head
+{
+	min-height: 42px;
+}
+
+@media (min-width: 1200px)
+{
+	.mm-layout
+	{
+		grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+		gap: 16px;
+	}
+
+	.mm-view
+	{
+		position: sticky;
+		top: 12px;
+	}
+
+	.mm-view .mm-canvas
+	{
+		max-width: min(720px, calc((100vh - 280px) * 4 / 3));
+		max-width: min(720px, calc((100svh - 280px) * 4 / 3));
+	}
+}
+
 /* The info tooltips may reach past the card's edge, so it does not clip. */
 .mm-card
 {
@@ -1695,6 +1739,15 @@ a:hover
 	color: var(--text);
 	font-family: var(--mono);
 	font-size: 12px;
+}
+
+/* In the Configurator the dvar's name on a line of its own, the description
+   right under it; a long name may break on a narrow screen. */
+.ft-opt .kf-opt-desc > .ft-dvar
+{
+	display: block;
+	margin-right: 0;
+	overflow-wrap: anywhere;
 }
 
 .ft-live
