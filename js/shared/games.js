@@ -17,12 +17,14 @@
  *     panel   id of the panel the tab shows
  *     label   the tab's text
  *     slug    the tab's name in the URL
+ *     scripts the tab's own scripts, in the order they run (optional): loaded
+ *             by js/shared/tabs.js the first time the tab is shown
  *
  * To add a tool:
  *   1. add a <section class="panel" id="panel-..." ...> to index.html
  *      (hidden, role="tabpanel", aria-labelledby the tab id)
  *   2. add an entry to that game's tabs in js/<game>/game.js
- *   3. add the tool's script to index.html, if it has one
+ *   3. list the tool's scripts in its entry (scripts), if it has any
  * The navigation itself needs no change.
  *
  * The first game is the default for a missing or unknown hash, and the first

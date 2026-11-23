@@ -61,6 +61,29 @@
 	];
 	var DEFAULT_MAP = "mp_crash";
 
+	// Sunlight (r_lightTweakSunLight): each map's own value, which the game
+	// sets at every map load from the map's worldspawn ("sunlight") and Promod
+	// calls Stock (level.sunlight, maps/mp/<map>.gsc line 23, the same in
+	// promod_x and cod4-promod), with the map's ambient and diffuse fraction:
+	// below (stock - ambient) x diffuseFraction + ambient there is no direct
+	// sun at all (R_CopyParseParamsFromDvars, gfx_d3d/r_bsp.cpp).
+	var SUN = {
+		mp_backlot: { stock: 1.3, ambient: 0.15, diffuseFraction: 0.5 },
+		mp_citystreets: { stock: 0.78, ambient: 0.2, diffuseFraction: 0.5 },
+		mp_crash: { stock: 1.3, ambient: 0.02, diffuseFraction: 0.5 },
+		mp_crossfire: { stock: 1, ambient: 0.1, diffuseFraction: 0.5 },
+		mp_strike: { stock: 1, ambient: 0.02, diffuseFraction: 0.5 }
+	};
+
+	// What Promod offers (promod/client.gsc setsunlight): 1.2 (a new player's
+	// setting), Stock (the map's own) and Off (0: no direct sun).
+	var SUN_CHOICES = [
+		{ id: "1.2", label: "1.2", value: 1.2 },
+		{ id: "stock", label: "Stock", value: null },
+		{ id: "off", label: "Off", value: 0 }
+	];
+	var SUN_MENU = "openscriptmenu quickpromodgfx 1";
+
 	// The places on each map: where the 360 degree views were taken. Spawns:
 	// the S&D spawn point nearest the spawns' middle; A, B and mid: where the
 	// players of a recorded match stood most often near the bomb site or the
@@ -102,6 +125,16 @@
 		"while it is anything else.";
 	var GAMMA_TIP = "r_gamma is the graphics card's gamma ramp, not part of the picture: it only works in " +
 		"fullscreen, and screenshots and recordings do not show it.";
+	var SUN_PROMOD_TIP = "Promod sets this itself at every spawn, from your Promod setting: 1.2 (where new " +
+		"players start), Stock (the map's own) or Off, kept in your Promod stats. Change it in the Promod menu, " +
+		"Graphics, 1. Lighting, or with a key bound to " + SUN_MENU + " (Promod's Toggle Lighting); each press " +
+		"goes 1.2, Stock, Off. A config line changes nothing: the dvar is cheat protected and the game sets it to " +
+		"the map's own value at every map load.";
+	var SUN_SPEC = { key: "sun", dvar: "r_lightTweakSunLight", label: "Sunlight", cheat: true,
+		promod: "Promod controlled", promodTip: SUN_PROMOD_TIP,
+		desc: "The direct sun's strength. Stock is the map's own (Backlot 1.3, Citystreets 0.78, Crash 1.3, " +
+			"Crossfire 1, Strike 1), as without Promod; Off leaves no direct sun. Only the sunlit parts change. " +
+			"The preview scales the sun's share of the light the way the game does, from the map's 3D render." };
 	var TINT_TIP = "The swatch is the tint's colour; the numbers set its strength, up to 2 per channel. " +
 		"Picking a colour keeps the strength of the strongest channel.";
 
@@ -198,7 +231,23 @@
 	];
 
 	// The bind key of each map in the per-map setup, in map order.
-	var DEFAULT_KEYS = ["F1", "F2", "F3", "F4", "F5"];
+	// F1 and F2 go to the Promod toggles below, the filmtweak binds start at F3.
+	var DEFAULT_KEYS = ["F3", "F4", "F5", "F6", "F7"];
+
+	// Promod's own graphics toggles (maps/mp/gametypes/_quickmessages.gsc
+	// quickpromodgfx, the same in promod_x and cod4-promod; Promod's Controls
+	// menu calls them Toggle Lighting and Toggle Film Tweaks): a menu response
+	// the server answers, so they do nothing without Promod.
+	var TOGGLES = [
+		{ id: "lighting", response: 1, name: "TOGGLE_LIGHTING", title: "Toggle Lighting", key: "F1", on: true,
+			desc: "Each press steps the sunlight: 1.2, Stock (the map's own), Off; Promod keeps the choice. " +
+				"The Sunlight row above shows each." },
+		{ id: "filmtweaks", response: 2, name: "TOGGLE_FILMTWEAKS", title: "Toggle Film Tweaks", key: "F2", on: true,
+			desc: "Switches r_filmUseTweaks on and off: your film values or the map's own film. Promod keeps the " +
+				"choice." }
+	];
+	var TOGGLE_TIP = "Promod only: the key sends a menu response (openScriptMenu quickpromodgfx) that Promod's " +
+		"server answers; without Promod it does nothing.";
 
 	/* ---------- state ---------- */
 
@@ -210,9 +259,11 @@
 	// and its own bind. On: one set of values and one bind for every map;
 	// the per-map values stay as they are until it is off again.
 	var allMaps = false;        // switched on in init(): All maps is on when the tab opens
-	var allKey = "F1";          // bind key of the one all-maps bind
+	var allKey = "F3";          // bind key of the one all-maps bind
 	var allName = "";           // console name of the all-maps bind ("" = the default, ALL_MAPS)
 	var keys = {};              // map id -> bind key of the per-map setup
+	var sunChoice = "stock";    // Promod's sunlight setting: "1.2", "stock" or "off" (one for every map)
+	var composites = [];        // renderer keys of start views drawn with another sunlight
 	var names = {};             // map id -> console name of its bind ("" = the default, e.g. BACKLOT)
 	// Whether a map was given values of its own (with All maps off). Until
 	// then, switching All maps off starts every map from the shared values.
@@ -221,6 +272,7 @@
 	var fields = {};            // key -> input or [r, g, b] inputs
 	var swatches = {};          // tint key -> colour input
 	var switches = {};          // bool key -> switch button
+	var offHints = {};          // switch key -> its hint after an import that turned it off
 	var dom = {};
 
 	var renderer = null;
@@ -231,6 +283,7 @@
 	var cubeLoading = {};       // image id -> true while its 360 degree view loads
 	var cubeFailed = {};        // image id -> true when it could not be shown
 	var cubeOrder = [];         // the 360 degree views on the graphics card, oldest first
+	var cubeRound = 0;          // counts releaseCubes(): a view asked for before one is not wanted
 	var frame = 0;
 	var started = false;
 
@@ -267,6 +320,30 @@
 			v[spec.key] = Array.isArray(spec.def) ? spec.def.slice() : spec.def;
 		});
 		return v;
+	}
+
+	// The tab starts (and resets) with filmtweaks on: the game's defaults
+	// (both switches 0 there), with r_filmUseTweaks 1 and r_filmTweakEnable 1,
+	// so the preview and the lines show the values at once. A preset or an
+	// import that leaves either switch out turns it on as well.
+	var SWITCHES_ON = { useTweaks: 1, enable: 1 };
+
+	function startValues()
+	{
+		return switchesOn(defaults(), {});
+	}
+
+	// next with each switch that `given` does not set turned on.
+	function switchesOn(next, given)
+	{
+		Object.keys(SWITCHES_ON).forEach(function (key)
+		{
+			if (!given.hasOwnProperty(key))
+			{
+				next[key] = SWITCHES_ON[key];
+			}
+		});
+		return next;
 	}
 
 	// The given keys of a settings object, arrays copied.
@@ -321,6 +398,96 @@
 	function shownId()
 	{
 		return imageId(view.map, view.spot);
+	}
+
+	// The sunlight a map is shown with: Promod's setting; without Promod the
+	// map's own (the dvar is cheat protected).
+	function sunValue(mapId)
+	{
+		var choice = view.promod ? sunChoice : "stock";
+		return choice === "1.2" ? 1.2 : choice === "off" ? 0 : SUN[mapId].stock;
+	}
+
+	// The direct sun's colour is sunColor x (sunlight - min) (gfx_d3d/r_bsp.cpp,
+	// r_bsp_load_obj.cpp): its share of the light, against the map's own.
+	function sunFactor(mapId)
+	{
+		var m = SUN[mapId];
+		var min = (m.stock - m.ambient) * m.diffuseFraction + m.ambient;
+		var f = Math.max(0, sunValue(mapId) - min) / (m.stock - min);
+		return Math.abs(f - 1) < 1e-9 ? 1 : f;
+	}
+
+	// The same view without direct sun.
+	function offId(id)
+	{
+		return id + "_sunoff";
+	}
+
+	// The start view of a spot as drawn now: the stored picture with the map's
+	// own sun, or - with another sunlight - the view without sun plus f times
+	// the sun's share, per pixel, into an 8 bit picture as the game's frame.
+	// -> { key, sunPending } (the key null while the picture itself loads).
+	function flatOf(mapId, spot)
+	{
+		var id = imageId(mapId, spot);
+		var f = sunFactor(mapId);
+		if (renderer === null || !renderer.has(id))
+		{
+			return { key: null, sunPending: false };
+		}
+		if (f === 1)
+		{
+			return { key: id, sunPending: false };
+		}
+		var off = offId(id);
+		if (!images[off])
+		{
+			loadImage(off);
+			return { key: id, sunPending: true };
+		}
+		var key = id + "@" + f.toFixed(5);
+		if (!renderer.has(key))
+		{
+			var read = function (img)
+			{
+				var c = document.createElement("canvas");
+				c.width = IMAGE_W;
+				c.height = IMAGE_H;
+				var g = c.getContext("2d", { willReadFrequently: true });
+				g.drawImage(img, 0, 0, IMAGE_W, IMAGE_H);
+				return { canvas: c, ctx: g, data: g.getImageData(0, 0, IMAGE_W, IMAGE_H) };
+			};
+			var lit = read(images[id]);
+			var dark = read(images[off]).data.data;
+			var px = lit.data.data;
+			for (var i = 0; i < px.length; i += 4)
+			{
+				for (var c = 0; c < 3; c++)
+				{
+					px[i + c] = Math.round(dark[i + c] + f * (px[i + c] - dark[i + c]));
+				}
+			}
+			lit.ctx.putImageData(lit.data, 0, 0);
+			renderer.upload(key, lit.canvas);
+			takeSample(key, lit.canvas);
+			composites.push(key);
+		}
+		return { key: key, sunPending: false };
+	}
+
+	// Another sunlight: the pictures drawn for the last one go.
+	function dropComposites()
+	{
+		composites.forEach(function (key)
+		{
+			if (renderer !== null)
+			{
+				renderer.drop(key);
+			}
+			delete samples[key];
+		});
+		composites = [];
 	}
 
 	function startView(mapId, spot)
@@ -522,6 +689,14 @@
 		return {
 			canvas: canvas,
 			has: function (id) { return textures.hasOwnProperty(id); },
+			drop: function (id)
+			{
+				if (textures[id])
+				{
+					gl.deleteTexture(textures[id]);
+					delete textures[id];
+				}
+			},
 			// From the pixels a 2D canvas decodes, not from the image itself:
 			// the GPU's own decode of a webp can be a level off here and there,
 			// which a strong contrast multiplies.
@@ -577,6 +752,7 @@
 		return {
 			canvas: canvas,
 			has: function (id) { return sources.hasOwnProperty(id); },
+			drop: function (id) { delete sources[id]; },
 			upload: function (id, img)
 			{
 				var tmp = document.createElement("canvas");
@@ -709,8 +885,8 @@
 		MAPS.forEach(function (map)
 		{
 			var cells = dom.summaryRows[map.id];
-			var id = imageId(map.id, view.spot);
-			if (!samples[id])
+			var id = flatOf(map.id, view.spot).key;
+			if (!id || !samples[id])
 			{
 				cells.forEach(function (td) { td.textContent = "…"; });
 				return;
@@ -725,8 +901,8 @@
 
 	function updateNote()
 	{
-		var id = shownId();
-		if (!samples[id])
+		var id = flatOf(view.map, view.spot).key;
+		if (!id || !samples[id])
 		{
 			dom.note.textContent = "";
 			return;
@@ -758,15 +934,25 @@
 		return pano !== null && view.mode !== "grid" && pano.has(shownId());
 	}
 
+	// The shown spot's 360 degree view without sun, when the sunlight is not the map's own.
+	function cubeSun()
+	{
+		var f = sunFactor(view.map);
+		var off = offId(shownId());
+		return f !== 1 && pano !== null && pano.has(off) ? { key: off, f: f } : null;
+	}
+
 	function updateStatus()
 	{
 		var waiting = view.mode === "grid"
 			? MAPS.some(function (m) { return !renderer || !renderer.has(imageId(m.id, view.spot)); })
 			: !renderer || !renderer.has(shownId());
 		var cube = !waiting && view.mode !== "grid" && cubeLoading[shownId()] === true;
-		dom.status.hidden = !waiting && !cube;
+		var sunWait = !waiting && !cube && view.mode !== "grid" && sunFactor(view.map) !== 1 &&
+			(cubeShown() ? !cubeSun() && cubeFailed[offId(shownId())] !== true : flatOf(view.map, view.spot).sunPending);
+		dom.status.hidden = !waiting && !cube && !sunWait;
 		dom.status.textContent = renderer === null && started ? "The preview could not start." :
-			(cube ? "Loading the 360° view…" : "Loading the map…");
+			(cube ? "Loading the 360° view…" : sunWait ? "Loading the sunlight…" : "Loading the map…");
 		var looking = cubeShown();
 		dom.stage.classList.toggle("is-pano", looking);
 		if (dom.spotHint)
@@ -813,8 +999,8 @@
 			MAPS.forEach(function (map)
 			{
 				var tile = dom.tiles[map.id];
-				var tileId = imageId(map.id, view.spot);
-				if (!renderer.has(tileId))
+				var tileId = flatOf(map.id, view.spot).key;
+				if (!tileId)
 				{
 					return;
 				}
@@ -831,11 +1017,12 @@
 				? [{ pass: passFor(view.map, true), x0: 0, x1: view.split },
 					{ pass: passFor(view.map, false), x0: view.split, x1: 1 }]
 				: [{ pass: passFor(view.map, false), x0: 0, x1: 1 }];
-			dom.ctx.drawImage(pano.draw(id, view.cam, dom.canvas.width, dom.canvas.height, parts, view.clip), 0, 0,
-				dom.canvas.width, dom.canvas.height);
+			dom.ctx.drawImage(pano.draw(id, view.cam, dom.canvas.width, dom.canvas.height, parts, view.clip, cubeSun()),
+				0, 0, dom.canvas.width, dom.canvas.height);
 		}
-		else if (renderer.has(id))
+		else if (flatOf(view.map, view.spot).key)
 		{
+			id = flatOf(view.map, view.spot).key;
 			sizeCanvas(false);
 			var ctx = dom.ctx;
 			var W = dom.canvas.width;
@@ -898,11 +1085,12 @@
 			img.onload = function ()
 			{
 				images[id] = img;
-				if (renderer !== null)
+				// (a view without sun is only mixed in: flatOf())
+				if (renderer !== null && !/_sunoff$/.test(id))
 				{
 					renderer.upload(id, img);
+					takeSample(id, img);
 				}
-				takeSample(id, img);
 				done();
 			};
 			img.onerror = done;
@@ -913,13 +1101,22 @@
 	}
 
 	// The start views needed now, one after another: the shown spot, the
-	// other spots of the shown map (their buttons), then the shown spot on
-	// the other maps (the grid and its numbers).
+	// other spots of the shown map (their buttons), and in All maps the shown
+	// spot on the other maps (the grid and its numbers); only that view shows
+	// them, so they load when it opens.
 	function loadImages()
 	{
 		var order = [shownId()];
 		SPOTS.forEach(function (spot) { order.push(imageId(view.map, spot.id)); });
-		MAPS.forEach(function (map) { order.push(imageId(map.id, view.spot)); });
+		if (view.mode === "grid")
+		{
+			MAPS.forEach(function (map) { order.push(imageId(map.id, view.spot)); });
+		}
+		// with another sunlight, each of them without sun as well
+		order = order.concat(order.filter(function (id)
+		{
+			return sunFactor(id.replace(/_[a-z]+$/, "")) !== 1;
+		}).map(offId));
 		order = order.filter(function (id, i) { return order.indexOf(id) === i && !images[id]; });
 		var next = function ()
 		{
@@ -945,11 +1142,19 @@
 		return Math.min(pano.maxFace, smallDevice() ? 1024 : 2048);
 	}
 
-	// The shown spot's 360 degree view, when it is drawn: loaded on demand,
-	// the last few kept.
+	// The shown spot's 360 degree view, when it is drawn, and with another
+	// sunlight the same view without sun: loaded on demand, the last few kept.
 	function loadCube()
 	{
-		var id = shownId();
+		loadCubeOf(shownId());
+		if (sunFactor(view.map) !== 1)
+		{
+			loadCubeOf(offId(shownId()));
+		}
+	}
+
+	function loadCubeOf(id)
+	{
 		if (pano === null || view.mode === "grid" || pano.has(id) || cubeLoading[id] || cubeFailed[id])
 		{
 			if (pano !== null && pano.has(id))
@@ -959,8 +1164,13 @@
 			return;
 		}
 		cubeLoading[id] = true;
-		var finish = function (ok)
+		var round = cubeRound;
+		var finish = function (ok, dropped)
 		{
+			if (dropped || round !== cubeRound)
+			{
+				return;                 // let go meanwhile (another tab): asked for again later
+			}
 			cubeLoading[id] = false;
 			if (!ok)
 			{
@@ -970,12 +1180,13 @@
 			else
 			{
 				cubeOrder = cubeOrder.filter(function (k) { return k !== id; }).concat([id]);
-				// the oldest go, never the one shown (a view asked for earlier
-				// can arrive after the shown one)
-				while (cubeOrder.length > (smallDevice() ? 1 : KEEP_CUBES))
+				// the oldest go, never the one shown or its view without sun (a
+				// view asked for earlier can arrive after the shown one)
+				var keep = (smallDevice() ? 1 : KEEP_CUBES) * (sunFactor(view.map) !== 1 ? 2 : 1);
+				while (cubeOrder.length > keep)
 				{
 					var shown = shownId();
-					var old = cubeOrder.filter(function (k) { return k !== shown; })[0];
+					var old = cubeOrder.filter(function (k) { return k !== shown && k !== offId(shown); })[0];
 					if (old === undefined)
 					{
 						break;
@@ -1008,19 +1219,25 @@
 					bad = bad || event.type === "error";
 					if (--left === 0)
 					{
-						var ok = false;
-						if (!bad)
+						if (bad)
 						{
-							try
-							{
-								ok = pano.upload(id, faces, faceSize());
-							}
-							catch (err)
-							{
-								ok = false;
-							}
+							finish(false);
+							return;
 						}
-						finish(ok);
+						// onto the card a strip at a time, so the page keeps
+						// drawing (filmtweaks-360.js)
+						if (round !== cubeRound)
+						{
+							return;
+						}
+						try
+						{
+							pano.upload(id, faces, faceSize(), finish);
+						}
+						catch (err)
+						{
+							finish(false);
+						}
 					}
 				};
 				img.src = url;
@@ -1034,6 +1251,22 @@
 		};
 		document.head.appendChild(script);
 		schedule();
+	}
+
+	// Leaving the tab gives the 360 degree views' memory back (about 130 MB
+	// each on the graphics card, two kept); the shown one loads again, from the
+	// browser's cache, when the tab is back.
+	function releaseCubes()
+	{
+		if (pano === null)
+		{
+			return;
+		}
+		cubeRound++;
+		pano.keys().forEach(function (key) { pano.drop(key); });
+		Object.keys(cubeLoading).forEach(function (key) { pano.drop(key); });
+		cubeOrder = [];
+		cubeLoading = {};
 	}
 
 	function start()
@@ -1165,6 +1398,15 @@
 			shell.label.htmlFor = button.id;
 			switches[spec.key] = button;
 			row.appendChild(button);
+			if (SWITCHES_ON.hasOwnProperty(spec.key))
+			{
+				var off = el("p", "ft-off-hint", "Imported config has filmtweaks disabled. Turn on to see the effect.");
+				off.id = "ft-" + spec.key + "-off";
+				off.hidden = true;
+				offHints[spec.key] = off;
+				button.setAttribute("aria-describedby", off.id + " " + shell.desc.id);
+				row.appendChild(off);
+			}
 		}
 		else if (TINTS[spec.key] === spec)
 		{
@@ -1226,6 +1468,92 @@
 			row.appendChild(dom.desatNote);
 		}
 		return row;
+	}
+
+	// Sunlight: Promod's three settings, the value each map gets from it.
+	function makeSunRow()
+	{
+		var shell = makeRowShell(SUN_SPEC);
+		var row = shell.row;
+		var seg = el("span", "ft-seg ft-sun");
+		seg.setAttribute("role", "group");
+		seg.setAttribute("aria-label", "Sunlight");
+		seg.setAttribute("aria-describedby", shell.desc.id);
+		dom.sunButtons = SUN_CHOICES.map(function (choice)
+		{
+			var b = el("button", "ft-seg-btn", choice.label);
+			b.type = "button";
+			b.setAttribute("data-sun", choice.id);
+			b.setAttribute("aria-pressed", choice.id === sunChoice ? "true" : "false");
+			b.addEventListener("click", function ()
+			{
+				setSun(choice.id);
+				setHint("Sunlight " + choice.label + ": in Promod's menu, Graphics, 1. Lighting until it shows " +
+					choice.label + ".");
+			});
+			seg.appendChild(b);
+			return b;
+		});
+		row.appendChild(seg);
+		var range = el("span", "mm-range-hint", "0 – 4");
+		range.title = "The dvar's range; Promod sets 1.2, the map's own or 0";
+		row.appendChild(range);
+		dom.sunNow = el("p", "kf-opt-desc ft-live ft-sun-now");
+		dom.sunNow.setAttribute("aria-live", "polite");
+		row.appendChild(dom.sunNow);
+		var badges = makeBadges(SUN_SPEC);
+		if (badges !== null)
+		{
+			row.appendChild(badges);
+		}
+		row.appendChild(shell.desc);
+		return row;
+	}
+
+	function choiceOf(id)
+	{
+		return SUN_CHOICES.filter(function (c) { return c.id === id; })[0] || SUN_CHOICES[1];
+	}
+
+	// The texts that say what the sunlight setting does where.
+	function updateSunText()
+	{
+		if (!dom.sunNow)
+		{
+			return;
+		}
+		dom.sunButtons.forEach(function (b)
+		{
+			b.setAttribute("aria-pressed", b.getAttribute("data-sun") === sunChoice ? "true" : "false");
+		});
+		var map = mapById(view.map);
+		var stock = SUN[map.id].stock;
+		var label = choiceOf(sunChoice).label;
+		dom.sunNow.textContent = !view.promod ?
+			"Without Promod every map has its own: " + map.name + " " + fmt(stock) + "." :
+			map.name + ": " + fmt(sunValue(map.id)) + (sunChoice === "stock" ? " (its own)" :
+				" (its own: " + fmt(stock) + ")") + ", direct sun " +
+			(sunFactor(map.id) === 0 ? "off." : "× " + sunFactor(map.id).toFixed(2) + " of the map's own.");
+		var how = "Sunlight is not a config line: in Promod's menu choose Graphics, 1. Lighting until it shows " +
+			label + ", or press the Toggle Lighting bind under Promod toggles (each press: 1.2, Stock, Off).";
+		if (dom.sunConsole)
+		{
+			dom.sunConsole.textContent = how;
+		}
+	}
+
+	function setSun(id)
+	{
+		sunChoice = choiceOf(id).id;
+		dropComposites();
+		spotKey = "";
+		updateSunText();
+		if (started)
+		{
+			loadImages();
+			loadCube();
+		}
+		schedule();
 	}
 
 	function hex2(v)
@@ -1318,8 +1646,26 @@
 		update();
 	}
 
+	// The hints under the switches: shown for the switches an import set to
+	// 0 (keys in `shown`), gone once the switch is on again.
+	function showOffHints(shown)
+	{
+		Object.keys(offHints).forEach(function (key)
+		{
+			offHints[key].hidden = !shown[key];
+		});
+	}
+
 	function update()
 	{
+		updateSunText();
+		Object.keys(offHints).forEach(function (key)
+		{
+			if (values[key] === 1)
+			{
+				offHints[key].hidden = true;
+			}
+		});
 		renderOutput();
 		renderWarnings();
 		markPreset();
@@ -1402,6 +1748,9 @@
 				next[spec.key] = Array.isArray(v) ? v.map(function (x) { return clamp(spec, x); }) : clamp(spec, v);
 			}
 		});
+		switchesOn(next, preset.v);
+		showOffHints({});
+		setSun(preset.sun || "stock");
 		// A preset is for every map, whichever map is shown and whether All
 		// maps is on: each map takes the preset's values; a value the preset
 		// leaves out (r_gamma, outside the examples) stays as the map had it.
@@ -1779,12 +2128,12 @@
 		thumbKey = key;
 		PRESETS.forEach(function (preset)
 		{
-			var settings = copyKeys(preset.v, allKeys());
+			var settings = switchesOn(copyKeys(preset.v, allKeys()), preset.v);
 			if (!settings.hasOwnProperty("gamma"))
 			{
 				settings.gamma = values.gamma;
 			}
-			var pass = passWith(settings, map, preset.v.useTweaks === 1);
+			var pass = passWith(settings, map, settings.useTweaks === 1);
 			preset.ctx.drawImage(renderer.draw(id, pass, false), 0, 0, THUMB_W, THUMB_H);
 		});
 	}
@@ -1801,7 +2150,7 @@
 			return;
 		}
 		var pass = passFor(view.map, false);
-		var have = SPOTS.map(function (spot) { return renderer.has(imageId(view.map, spot.id)) ? 1 : 0; }).join("");
+		var have = SPOTS.map(function (spot) { return flatOf(view.map, spot.id).key || "-"; }).join(",");
 		var key = [view.map, have, JSON.stringify(pass)].join("|");
 		if (key === spotKey)
 		{
@@ -1810,9 +2159,9 @@
 		spotKey = key;
 		SPOTS.forEach(function (spot, i)
 		{
-			var id = imageId(view.map, spot.id);
+			var id = flatOf(view.map, spot.id).key;
 			var ctx = dom.spotButtons[i].ctx;
-			if (renderer.has(id))
+			if (id)
 			{
 				ctx.drawImage(renderer.draw(id, pass, false), 0, 0, SPOT_W, SPOT_H);
 			}
@@ -1946,47 +2295,118 @@
 		return "bind " + bindSafe(key).replace(/ /g, "") + " \"" + parts.join(";") + "\"";
 	}
 
-	// Two maps on one key: the later bind replaces the earlier one.
-	function duplicateKeys()
+	// A Promod toggle's bind: the menu response, then its name in the console.
+	function toggleLine(t)
+	{
+		return "bind " + bindSafe(t.key).replace(/ /g, "") + " \"" + bindSafe("openScriptMenu quickpromodgfx " +
+			t.response) + ";" + bindSafe("echo " + bindLabel(t.name)) + "\"";
+	}
+
+	// Every bind that is written: the Promod toggles that are on, then the
+	// filmtweak bind(s) - the order of Copy all binds.
+	function allBinds()
+	{
+		var list = TOGGLES.filter(function (t) { return t.on; }).map(function (t)
+		{
+			return { key: t.key, who: t.title, field: t.field, line: toggleLine(t), toggle: true };
+		});
+		if (allMaps)
+		{
+			list.push({ key: allKey, who: "the filmtweak bind", field: dom.allKeyField,
+				line: bindLine(values, allKey, nameOf(allName, ALL_MAPS_NAME)) });
+		}
+		else
+		{
+			MAPS.forEach(function (map)
+			{
+				list.push({ key: keys[map.id], who: map.name, field: dom.keyFields[map.id],
+					line: bindLine(settingsFor(map.id), keys[map.id], nameOf(names[map.id], map.name)) });
+			});
+		}
+		return list;
+	}
+
+	// Two binds on one key: the later one replaces the earlier one.
+	function duplicateKeys(list)
 	{
 		var byKey = {};
-		MAPS.forEach(function (map)
+		list.forEach(function (b)
 		{
-			var k = keys[map.id].toLowerCase();
-			(byKey[k] = byKey[k] || []).push(map);
+			var k = b.key.toLowerCase();
+			(byKey[k] = byKey[k] || []).push(b);
 		});
 		return Object.keys(byKey).filter(function (k) { return byKey[k].length > 1; }).map(function (k)
 		{
-			return { key: keys[byKey[k][0].id], maps: byKey[k] };
+			return { key: byKey[k][0].key, binds: byKey[k] };
 		});
 	}
 
 	function renderPerMapOutput()
 	{
-		if (allMaps)
+		var list = allBinds();
+		var toggles = list.filter(function (b) { return b.toggle === true; });
+		var films = list.filter(function (b) { return toggles.indexOf(b) === -1; });
+		var nl = String.fromCharCode(10);
+		dom.permapOutput.textContent = films.map(function (b) { return b.line; }).join(nl);
+		if (dom.togglesOutput)
 		{
-			dom.permapOutput.textContent = bindLine(values, allKey, nameOf(allName, ALL_MAPS_NAME));
-			dom.permapWarn.hidden = true;
-			return;
+			dom.togglesOutput.textContent = toggles.map(function (b) { return b.line; }).join(nl);
+			dom.togglesOutput.hidden = toggles.length === 0;
 		}
-		dom.permapOutput.textContent = MAPS.map(function (map)
+		// keys used twice, among the binds that are written
+		var dups = duplicateKeys(list);
+		var bad = [];
+		dups.forEach(function (d) { d.binds.forEach(function (b) { bad.push(b.field); }); });
+		var fields = TOGGLES.map(function (t) { return t.field; }).concat([dom.allKeyField])
+			.concat(MAPS.map(function (map) { return dom.keyFields[map.id]; }));
+		fields.forEach(function (f)
 		{
-			return bindLine(settingsFor(map.id), keys[map.id], nameOf(names[map.id], map.name));
-		}).join(String.fromCharCode(10));
-		var dups = duplicateKeys();
-		var dupIds = {};
-		dups.forEach(function (d) { d.maps.forEach(function (m) { dupIds[m.id] = true; }); });
-		MAPS.forEach(function (map)
-		{
-			dom.keyFields[map.id].classList.toggle("is-invalid", dupIds[map.id] === true ||
-				dom.keyFields[map.id].ftBadKey === true);
+			if (f)
+			{
+				f.classList.toggle("is-invalid", bad.indexOf(f) !== -1 || f.ftBadKey === true);
+			}
 		});
 		dom.permapWarn.textContent = dups.map(function (d)
 		{
-			return d.key + " is the key of " + d.maps.map(function (m) { return m.name; }).join(" and ") +
-				": only the last of their binds stays. Give each map a key of its own.";
+			return d.key + " is the key of " + d.binds.map(function (b) { return b.who; }).join(" and ") +
+				": only the last of these binds stays. Give each a key of its own.";
 		}).join(" ");
 		dom.permapWarn.hidden = dups.length === 0;
+	}
+
+	// The Promod toggles under the filmtweak binds: on / off, key, what it does.
+	function buildToggles()
+	{
+		TOGGLES.forEach(function (t)
+		{
+			var row = el("div", "ft-toggle");
+			var head = el("div", "ft-keyrow");
+			var on = el("label", "ft-toggle-on");
+			var box = el("input");
+			box.type = "checkbox";
+			box.checked = t.on;
+			box.setAttribute("aria-label", t.title + " bind on");
+			box.addEventListener("change", function ()
+			{
+				t.on = box.checked;
+				t.field.disabled = !t.on;
+				renderPerMapOutput();
+			});
+			on.appendChild(box);
+			on.appendChild(el("span", "ft-toggle-name", t.title));
+			head.appendChild(on);
+			var field = makeKeyField("Key", "Bind key for " + t.title,
+				function () { return t.key; }, function (key) { t.key = key; });
+			t.field = field.input;
+			head.appendChild(field.label);
+			var badges = el("span", "mm-badges");
+			badges.appendChild(el("span", "mm-badge ft-badge-promod", "Promod only"));
+			badges.appendChild(makeTip(TOGGLE_TIP));
+			head.appendChild(badges);
+			row.appendChild(head);
+			row.appendChild(el("p", "ft-import-label ft-toggle-desc", t.desc));
+			dom.toggles.appendChild(row);
+		});
 	}
 
 	function renderWarnings()
@@ -2023,7 +2443,7 @@
 
 	// Lines as they come: seta / set / none, quoted or not, decimal commas,
 	// several on a line split by ";", or inside a bind line.
-	var IMPORT_RE = /\b(r_filmTweak(?:Brightness|Contrast|DarkTint|Desaturation|Enable|Invert|LightTint)|r_filmUseTweaks|r_gamma)\b[\s"]+([^";\r\n]*)/gi;
+	var IMPORT_RE = /\b(r_filmTweak(?:Brightness|Contrast|DarkTint|Desaturation|Enable|Invert|LightTint)|r_filmUseTweaks|r_gamma|r_lightTweakSunLight)\b[\s"]+([^";\r\n]*)/gi;
 
 	function importText(text)
 	{
@@ -2032,11 +2452,31 @@
 		var bad = [];
 		var clamped = [];
 		var m;
+		var sun = null;             // Promod's sunlight setting the lines give, if any
+		var sunOther = null;        // a sunlight Promod cannot set
 		IMPORT_RE.lastIndex = 0;
 		while ((m = IMPORT_RE.exec(text)) !== null)
 		{
-			var spec = BY_DVAR[m[1].toLowerCase()];
 			var raw = m[2].trim();
+			if (m[1].toLowerCase() === "r_lighttweaksunlight")
+			{
+				// 1.2, 0 or the shown map's own value: Promod's three settings
+				var sv = window.Decimal.parse(raw);
+				if (sv === null)
+				{
+					bad.push(SUN_SPEC.dvar);
+					continue;
+				}
+				sun = Math.abs(sv - 1.2) < 1e-6 ? "1.2" : sv === 0 ? "off" :
+					Math.abs(sv - SUN[view.map].stock) < 1e-6 ? "stock" : null;
+				sunOther = sun === null ? fmt(sv) : null;
+				if (found.indexOf(SUN_SPEC.dvar) === -1)
+				{
+					found.push(SUN_SPEC.dvar);
+				}
+				continue;
+			}
+			var spec = BY_DVAR[m[1].toLowerCase()];
 			var value = null;
 			if (TINTS[spec.key] === spec)
 			{
@@ -2085,8 +2525,24 @@
 				"No filmtweak dvars found. Paste lines such as r_filmTweakContrast \"1.8\".", true);
 			return false;
 		}
+		var imported = {};
+		Object.keys(next).forEach(function (key) { imported[key] = true; });
+		switchesOn(next, imported);
+		var off = {};
+		Object.keys(SWITCHES_ON).forEach(function (key) { off[key] = imported[key] === true && next[key] === 0; });
 		setValues(next);
+		showOffHints(off);
+		if (sun !== null)
+		{
+			setSun(sun);
+		}
 		var msg = "Imported " + found.length + (found.length === 1 ? " dvar" : " dvars") + ".";
+		if (sunOther !== null)
+		{
+			msg += " r_lightTweakSunLight " + sunOther + ": Promod sets only 1.2, Stock (" +
+				mapById(view.map).name + " " + fmt(SUN[view.map].stock) + ") or Off; kept " +
+				choiceOf(sunChoice).label + ".";
+		}
 		if (clamped.length)
 		{
 			msg += " Kept within the game's limits: " + clamped.join(", ") + ".";
@@ -2095,7 +2551,7 @@
 		{
 			msg += " Not a usable value: " + bad.join(", ") + ".";
 		}
-		setHint(msg, clamped.length > 0 || bad.length > 0);
+		setHint(msg, clamped.length > 0 || bad.length > 0 || sunOther !== null);
 		return true;
 	}
 
@@ -2106,7 +2562,7 @@
 
 	function stateText()
 	{
-		var parts = ["m=" + view.map.replace(/^mp_/, ""), "s=" + view.spot];
+		var parts = ["m=" + view.map.replace(/^mp_/, ""), "s=" + view.spot, "sun=" + sunChoice];
 		ROWS.forEach(function (spec)
 		{
 			var v = values[spec.key];
@@ -2137,6 +2593,7 @@
 		var next = {};
 		var map = null;
 		var spot = null;
+		var sun = null;
 		text.split("&").forEach(function (pair)
 		{
 			var eq = pair.indexOf("=");
@@ -2154,6 +2611,11 @@
 			if (name === "s")
 			{
 				spot = spotById(raw.toLowerCase());
+				return;
+			}
+			if (name === "sun")
+			{
+				sun = choiceOf(raw.toLowerCase()).id;
 				return;
 			}
 			ROWS.forEach(function (spec)
@@ -2187,6 +2649,10 @@
 		if (spot !== null)
 		{
 			selectSpot(spot.id);
+		}
+		if (sun !== null)
+		{
+			setSun(sun);
 		}
 		setValues(next);
 		return true;
@@ -2379,6 +2845,7 @@
 		var allRow = el("div", "ft-keyrow");
 		var all = makeKeyField(ALL_MAPS_NAME, "Bind key for all maps",
 			function () { return allKey; }, function (key) { allKey = key; });
+		dom.allKeyField = all.input;
 		var allNameField = makeNameField(ALL_MAPS_NAME, function () { return allName; },
 			function (text) { allName = text; });
 		dom.nameFields.all = allNameField.input;
@@ -2401,6 +2868,10 @@
 
 	function selectMap(id)
 	{
+		if (mapById(id) !== null)
+		{
+			dropComposites();
+		}
 		if (mapById(id) === null)
 		{
 			return;
@@ -2421,6 +2892,7 @@
 		});
 		resetCam();
 		showSpotName();
+		updateSunText();
 		if (started)
 		{
 			loadImages();
@@ -2734,6 +3206,10 @@
 			sync();
 			refreshFields();
 			renderWarnings();
+			if (key === "promod")
+			{
+				setSun(sunChoice);
+			}
 			schedule();
 		});
 		sync();
@@ -2867,7 +3343,8 @@
 	{
 		document.getElementById(buttonId).addEventListener("click", function ()
 		{
-			var text = source().textContent;
+			var src = source();
+			var text = typeof src === "string" ? src : src.textContent;
 			copyText(text).then(function ()
 			{
 				var n = text.split("\n").length;
@@ -2899,23 +3376,30 @@
 		setHint = window.UI.hint(document.getElementById("ft-hint"));
 
 		readDvarData();
-		values = defaults();
+		values = startValues();
 		// every map starts with the game's defaults of its own
 		perMap = {};
 		MAPS.forEach(function (map) { perMap[map.id] = copyKeys(values, PER_MAP_KEYS); });
 		ROWS.forEach(function (spec) { dom.controls.appendChild(makeRow(spec)); });
+		dom.controls.appendChild(makeSunRow());
+		dom.sunConsole = document.getElementById("ft-sun-console");
 		buildPresets();
 		dom.presetsBox = dom.presets.parentNode;
 		dom.presetsMap = el("span", "ft-presets-map");
 		dom.presetsBox.querySelector("summary").appendChild(dom.presetsMap);
 		dom.presetsBox.addEventListener("toggle", schedule);
 		buildView();
+		dom.toggles = document.getElementById("ft-toggles");
+		dom.togglesOutput = document.getElementById("ft-toggles-output");
+		buildToggles();
 		buildPerMap();
 
 		document.getElementById("ft-reset").addEventListener("click", function ()
 		{
-			setValues(defaults());
-			setHint("Reset to the game's defaults.");
+			showOffHints({});
+			setSun("stock");
+			setValues(startValues());
+			setHint("Reset to the game's defaults, with filmtweaks on (r_filmUseTweaks 1, r_filmTweakEnable 1).");
 		});
 		document.getElementById("ft-random").addEventListener("click", randomize);
 		document.getElementById("ft-finetune").addEventListener("click", fineTune);
@@ -2926,6 +3410,11 @@
 		});
 		wireCopy("ft-copy", function () { return dom.output; }, "config line");
 		wireCopy("ft-copy-permap", function () { return dom.permapOutput; }, "bind line");
+		wireCopy("ft-copy-toggles", function () { return dom.togglesOutput; }, "bind line");
+		wireCopy("ft-copy-allbinds", function ()
+		{
+			return allBinds().map(function (b) { return b.line; }).join(String.fromCharCode(10));
+		}, "bind line");
 
 		selectMap(DEFAULT_MAP);
 		setMode("single");
@@ -2935,19 +3424,20 @@
 
 		window.addEventListener("hashchange", function () { readLink(); });
 
-		var tab = document.getElementById("tab-ft");
-		var list = tab !== null ? tab.parentNode : null;
-		if (list !== null)
+		// (on the document: switching to another game is a tab change too)
+		document.addEventListener("tabchange", function ()
 		{
-			list.addEventListener("tabchange", function ()
+			if (!panel.hidden)
 			{
-				if (!panel.hidden)
-				{
-					start();
-					schedule();
-				}
-			});
-		}
+				start();
+				loadCube();
+				schedule();
+			}
+			else
+			{
+				releaseCubes();
+			}
+		});
 		if (!panel.hidden)
 		{
 			start();

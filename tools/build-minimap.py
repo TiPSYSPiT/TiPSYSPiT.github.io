@@ -13,7 +13,9 @@ Writes to js/cod4/minimap/ (or --out):
     icons.js    window.MINIMAP_ICONS: the compass frame, tickertape and icons
                 as PNG data URLs, unchanged
     <map>.js    window.MINIMAP_IMAGES[<map>]: the minimap texture as a WebP
-                data URL, loaded only when that map is picked
+                data URL, loaded only when that map is picked; a map whose
+                texture is the same as an earlier map's gets no file of its
+                own but "imageFrom": <that map> in maps.js (mp_backlot_x)
 
 Plain scripts rather than JSON or image files, so the page also works when
 index.html is opened straight from disk: browsers refuse fetch() and canvas
@@ -216,6 +218,7 @@ def main():
              "window.MINIMAP_ICONS = %s;\n" % json.dumps(icons, indent="\t"))
 
     maps = []
+    written = {}    # data URL -> the map whose file holds it
     for map_id, name in MAPS:
         info = map_data(map_id, name, ff_out)
         # A usermap's own .iwd overrides main, as in the game.
@@ -229,9 +232,14 @@ def main():
             scale = args.size / max(img.size)
             img = img.resize((round(img.width * scale), round(img.height * scale)), resample=3)
         url = data_url(img, "WEBP", quality=args.quality, method=6)
-        write_js(out / (map_id + ".js"), "Minimap texture of %s (%s)." % (map_id, info["material"]),
-                 "window.MINIMAP_IMAGES = window.MINIMAP_IMAGES || {};\n"
-                 "window.MINIMAP_IMAGES[%s] = \"%s\";\n" % (json.dumps(map_id), url))
+        if url in written:
+            # the same texture (a usermap built on a stock map): shared, not copied
+            info["imageFrom"] = written[url]
+        else:
+            written[url] = map_id
+            write_js(out / (map_id + ".js"), "Minimap texture of %s (%s)." % (map_id, info["material"]),
+                     "window.MINIMAP_IMAGES = window.MINIMAP_IMAGES || {};\n"
+                     "window.MINIMAP_IMAGES[%s] = \"%s\";\n" % (json.dumps(map_id), url))
         maps.append(info)
         print("map   %-16s range %-6g north %-4g %d/%d spawns, sites %s, %d KB" % (
             map_id, info["maxRange"], info["northYaw"], len(info["attackers"]), len(info["defenders"]),

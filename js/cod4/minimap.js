@@ -117,8 +117,8 @@
 	var facingOut = null;
 
 	var icons = {};             // material -> decoded Image
-	var mapImages = {};         // map id -> decoded Image
-	var mapLoading = {};        // map id -> true while its script loads
+	var mapImages = {};         // texture file -> decoded Image
+	var mapLoading = {};        // texture file -> true while its script loads
 	var currentMap = null;      // entry of MINIMAP_MAPS
 	var scene = null;           // player, teammates, enemies, objectives
 	var heading = 0;            // degrees clockwise from the map's north
@@ -829,7 +829,7 @@
 		drawPic(ctx, icons.minimap_tickertape_background, tapeBack.x, tapeBack.y, tapeBack.w, tapeBack.h, fade);
 		drawTape(ctx, icons.minimap_tickertape_mp, scaled(RECT_TAPE), viewYaw, fade);
 
-		var mapImg = mapImages[currentMap.id];
+		var mapImg = mapImages[textureOf(currentMap)];
 		if (mapImg && fade > 0)
 		{
 			drawMap(ctx, mapImg, mapRect, viewYaw, fade);
@@ -903,9 +903,9 @@
 		}
 
 		var message = "";
-		if (!mapImages[currentMap.id])
+		if (!mapImages[textureOf(currentMap)])
 		{
-			message = mapLoading[currentMap.id] ? "Loading " + currentMap.name + "…"
+			message = mapLoading[textureOf(currentMap)] ? "Loading " + currentMap.name + "…"
 				: "The map image of " + currentMap.name + " could not be loaded.";
 		}
 		else if (values.fade > 0 && fadeAlpha(Date.now()) === 0)
@@ -947,29 +947,38 @@
 		}));
 	}
 
+	// The script with a map's texture: its own, or the map's it shares it
+	// with (imageFrom, see tools/build-minimap.py).
+	function textureOf(map)
+	{
+		return map.imageFrom || map.id;
+	}
+
 	// A <script> per map, not fetch(): that also works from disk.
 	function loadMapImage(map)
 	{
-		if (mapImages[map.id] || mapLoading[map.id])
+		var file = textureOf(map);
+		if (mapImages[file] || mapLoading[file])
 		{
 			return;
 		}
-		mapLoading[map.id] = true;
+		mapLoading[file] = true;
 
 		var finish = function ()
 		{
-			mapLoading[map.id] = false;
-			if (currentMap === map)
+			mapLoading[file] = false;
+			// (also when the map shown now shares this texture)
+			if (currentMap !== null && textureOf(currentMap) === file)
 			{
 				render();
 			}
 		};
 
 		var script = document.createElement("script");
-		script.src = "js/cod4/minimap/" + map.id + ".js";
+		script.src = "js/cod4/minimap/" + file + ".js";
 		script.onload = function ()
 		{
-			var url = window.MINIMAP_IMAGES && window.MINIMAP_IMAGES[map.id];
+			var url = window.MINIMAP_IMAGES && window.MINIMAP_IMAGES[file];
 			if (!url)
 			{
 				finish();
@@ -977,7 +986,7 @@
 			}
 			decode(url).then(function (img)
 			{
-				mapImages[map.id] = img;
+				mapImages[file] = img;
 				finish();
 			}, finish);
 		};

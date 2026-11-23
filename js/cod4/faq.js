@@ -110,7 +110,7 @@
 				"plain number most people want.",
 			cfg: 'seta cg_drawFPS "1"',
 			cmd: "/cg_drawFPS 1",
-			note: "0 off, 1 simple, 2 simple with ranges, 3 verbose. Default 1. " +
+			note: "0 off, 1 simple, 2 simple with ranges, 3 verbose. Default 0. " +
 				"cg_drawFPSLabels 0 drops the wording next to the number."
 		},
 		{
@@ -125,30 +125,33 @@
 		{
 			group: "HUD and display",
 			q: "How do I change the field of view?",
-			a: "cg_fov is in degrees. The game clamps it to 65 to 120, so a larger number is " +
-				"quietly ignored rather than applied. cg_fovScale multiplies whatever cg_fov " +
-				"ends up as, so the two stack: 65 with a scale of 1.25 gives you 81.25.",
-			cfg: 'seta cg_fov "80"\nseta cg_fovScale "1"',
+			a: "cg_fov is in degrees and runs 65 to 80; a number outside that range is not " +
+				"applied. For more, Promod has FOV Scale in its graphics menu (B55): it multiplies " +
+				"cg_fov, so 80 with a scale of 1.125 gives you 90.",
+			cfg: 'seta cg_fov "80"',
 			cmd: "/cg_fov 80",
-			note: "cg_fov defaults to 65 and runs 65 to 120. cg_fovScale defaults to 1 and runs " +
-				"0.2 to 2. Both are protected client settings, so a server cannot overwrite them."
+			note: "cg_fov defaults to 65 and is a protected client setting, so a server cannot " +
+				"overwrite it. cg_fovScale (default 1, 0.2 to 2) is cheat protected: a line in " +
+				"your config does nothing, only the server can set it, as Promod does through B55."
 		},
 		{
 			group: "HUD and display",
 			q: "How do I get rid of the crosshair?",
-			a: "There are two crosshair dvars, one for the game and one the menu writes. " +
-				"If it comes back after a restart, set both.",
-			cfg: 'seta cg_drawCrosshair "0"\nseta ui_drawCrosshair "0"',
-			cmd: "/cg_drawCrosshair 0",
-			note: "Both default to 1."
+			a: "Untick Crosshair in the game options, or set ui_drawCrosshair, the dvar that " +
+				"option writes. The game hides the crosshair when either it or cg_drawCrosshair is 0.",
+			cfg: 'seta ui_drawCrosshair "0"',
+			cmd: "/ui_drawCrosshair 0",
+			note: "Default 1. cg_drawCrosshair is cheat protected, so only a server or sv_cheats 1 " +
+				"can change it; ui_drawCrosshair is yours."
 		},
 		{
 			group: "HUD and display",
 			q: "How do I hide enemy names under the crosshair?",
-			a: "cg_drawCrosshairNames controls the name that appears when you aim at someone.",
-			cfg: 'seta cg_drawCrosshairNames "0"',
+			a: "Not from your config. cg_drawCrosshairNames controls the name that appears " +
+				"when you aim at someone, but it is cheat protected: only the server, or " +
+				"sv_cheats 1 on a server of your own, can turn it off.",
 			cmd: "/cg_drawCrosshairNames 0",
-			note: "Default 1."
+			note: "Default 1. The console line only works with sv_cheats 1."
 		},
 		{
 			group: "HUD and display",

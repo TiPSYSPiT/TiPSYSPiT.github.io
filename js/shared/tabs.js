@@ -24,6 +24,9 @@
  * After every switch the shown tab's tablist fires a "tabchange" event (it
  * bubbles), so a panel that has to measure itself once visible can listen
  * for that.
+ *
+ * A tab's own scripts (its entry's scripts) load the first time it is shown,
+ * through js/shared/loader.js; see "the tabs' scripts" below.
  */
 (function ()
 {
@@ -70,6 +73,7 @@
 		{
 			openGame(cfg.id, false);
 		});
+		button.addEventListener("pointerenter", function () { loadScripts(game.current); });
 		switchBox.appendChild(button);
 		game.button = button;
 
@@ -93,6 +97,9 @@
 				select(cfg.id, entry, false);
 				writeHash(false);
 			});
+			// a head start: fetch the tab's scripts when it is about to be picked
+			tab.addEventListener("pointerenter", function () { loadScripts(entry); });
+			tab.addEventListener("focus", function () { loadScripts(entry); });
 			list.appendChild(tab);
 			game.tabs.push(tab);
 		});
@@ -109,11 +116,12 @@
 
 	/* ---------- links ---------- */
 
-	function decode(hash)
+	function decode(hash, keepCase)
 	{
 		try
 		{
-			return decodeURIComponent(String(hash).replace(/^#/, "")).toLowerCase();
+			var text = decodeURIComponent(String(hash).replace(/^#/, ""));
+			return keepCase ? text : text.toLowerCase();
 		}
 		catch (err)
 		{
@@ -156,8 +164,13 @@
 		if (game !== null)
 		{
 			var entry = parts.length > 1 ? entryFor(game, parts[1]) : null;
-			// #<game> alone is a link of its own; an unknown tab is not
-			return { game: game, entry: entry || game.cfg.tabs[0], rewrite: parts.length > 1 && entry === null };
+			// #<game> alone is a link of its own; an unknown tab is not, and a
+			// known one in other letters (#COD2/MAPS) is written the usual way.
+			// A longer link (a tab's own state after the slug) is left alone.
+			var otherCase = parts.length === 2 && entry !== null &&
+				decode(hash, true) !== game.cfg.id + "/" + entry.slug;
+			return { game: game, entry: entry || game.cfg.tabs[0],
+				rewrite: (parts.length > 1 && entry === null) || otherCase };
 		}
 
 		// The links from before there were games point at the tabs of one game.
@@ -262,6 +275,61 @@
 		});
 	}
 
+	/* ---------- the tabs' scripts ---------- */
+
+	// A tab's scripts (entry.scripts, see games.js) load the first time it is
+	// shown, or earlier when the pointer or the keyboard focus reaches its
+	// button. Tools set themselves up when their script runs, as they did when
+	// index.html loaded them all. While the shown tab's scripts load, the page
+	// has the class "tab-loading": style.css keeps the panel's content (all but
+	// its intro) and the footer invisible meanwhile, so they appear once, in
+	// place, instead of jumping while the tool builds them.
+	var shownEntry = null;
+	var scriptsDone = {};        // panel id -> true once its scripts have run (or failed)
+	var scriptsAsked = {};       // panel id -> true once they are requested
+
+	function afterParse(callback)
+	{
+		if (document.readyState === "loading")
+		{
+			document.addEventListener("DOMContentLoaded", callback);
+		}
+		else
+		{
+			callback();
+		}
+	}
+
+	function markLoading()
+	{
+		root.classList.toggle("tab-loading", shownEntry !== null && scriptsDone[shownEntry.panel] !== true);
+	}
+
+	function loadScripts(entry)
+	{
+		var urls = entry.scripts || [];
+		if (urls.length === 0 || !window.Loader)
+		{
+			scriptsDone[entry.panel] = true;
+			return;
+		}
+		if (scriptsAsked[entry.panel])
+		{
+			return;
+		}
+		scriptsAsked[entry.panel] = true;
+		window.Loader.load(urls, function ()
+		{
+			// A tool that ran before the panels were parsed sets itself up on
+			// DOMContentLoaded; its listener comes first, so this runs after.
+			afterParse(function ()
+			{
+				scriptsDone[entry.panel] = true;
+				markLoading();
+			});
+		});
+	}
+
 	function select(gameId, entry, moveFocus)
 	{
 		var game = games[gameId];
@@ -282,6 +350,10 @@
 				tab.focus();
 			}
 		});
+
+		shownEntry = entry;
+		loadScripts(entry);
+		markLoading();
 
 		if (ready)
 		{

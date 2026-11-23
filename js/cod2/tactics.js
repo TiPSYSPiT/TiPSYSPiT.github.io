@@ -3949,6 +3949,20 @@ window.COD2_TACTICS = (function ()
 		board.root.hidden = true;
 		document.documentElement.classList.remove("t2-open");
 		resetLayers();
+		// The map's images go with the board (decoded, a few MB each); opening
+		// it again reads them from the browser's cache.
+		image = null;
+		images = null;
+		if (fixedCache !== null)
+		{
+			fixedCache.width = 0;
+			fixedCache.height = 0;
+			fixedCache = null;
+		}
+		if (window.COD2_MAP_IMAGES && map)
+		{
+			delete window.COD2_MAP_IMAGES[map.id];
+		}
 		if (onClose)
 		{
 			onClose(map);

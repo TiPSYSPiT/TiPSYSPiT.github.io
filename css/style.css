@@ -20,7 +20,7 @@
 
 	--red: #c4322c;
 	--red-tint: rgba(196, 50, 44, 0.07);
-	--orange: #a86a06;
+	--orange: #9c6305;          /* 4.5:1 on its own tint (WCAG AA for the 11px tags) */
 	--orange-tint: rgba(168, 106, 6, 0.08);
 	--green: #3f7d2c;
 	--green-tint: rgba(63, 125, 44, 0.08);
@@ -435,6 +435,15 @@ a:hover
 .panel:focus
 {
 	outline: 0;
+}
+
+/* While the shown tab's scripts load (js/shared/tabs.js), everything in its
+   panel but the intro, and the footer, stay invisible yet keep their place:
+   they show once the tool has built itself, so nothing jumps. */
+.tab-loading .panel:not([hidden]) > :not(.lede),
+.tab-loading .footer
+{
+	visibility: hidden;
 }
 
 /* ---------- killfeed colours ---------- */
@@ -2192,6 +2201,79 @@ a:hover
 .ft-name-reset
 {
 	padding-inline: 8px;
+}
+
+/* The Promod toggle binds under the filmtweak binds, then Copy all binds. */
+.ft-toggles-box
+{
+	border-top: 1px solid var(--border);
+}
+
+.ft-toggles
+{
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.ft-toggle-on
+{
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 150px;
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.ft-toggle-desc
+{
+	margin-top: 4px;
+}
+
+#ft-toggles-output[hidden]
+{
+	display: none;
+}
+
+.ft-copyall
+{
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+	padding: 10px 16px 12px;
+	border-top: 1px solid var(--border);
+}
+
+/* Sunlight: Promod's three settings, then what the shown map gets. */
+.ft-sun
+{
+	flex: 0 0 auto;
+}
+
+.ft-sun-now
+{
+	color: var(--text);
+}
+
+/* Under Use tweaks / Film on after an import that set the switch to 0. */
+.ft-off-hint
+{
+	flex: 1 1 100%;
+	margin: 0;
+	padding: 4px 8px;
+	border-radius: var(--radius-sm);
+	background-color: var(--orange-tint);
+	color: var(--orange);
+	font-size: 12px;
+	line-height: 1.45;
+}
+
+.ft-off-hint[hidden]
+{
+	display: none;
 }
 
 /* The monitor note under the preview: an info line, like the others. */
@@ -5385,6 +5467,20 @@ pre
 	border-bottom: 0;
 }
 
+/* The widest cells of each column (js/shared/dvar-table.js): they size the
+   columns but take no room and do not show. */
+.d2-table .d2-sizer tr
+{
+	visibility: collapse;
+}
+
+/* Marks the end of the rows for loading the next part: no room taken. */
+.d2-sentinel
+{
+	height: 1px;
+	margin-top: -1px;
+}
+
 .d2-row[hidden]
 {
 	display: none;
@@ -5688,6 +5784,12 @@ pre
 	.d2-table td
 	{
 		display: block;
+	}
+
+	/* no columns to size here */
+	.d2-table tbody.d2-sizer
+	{
+		display: none;
 	}
 
 	.d2-table thead tr

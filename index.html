@@ -6,48 +6,16 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="color-scheme" content="light dark">
 	<title>CoD4 Tools</title>
-	<link rel="icon" id="favicon" href="assets/cod4/icons/cod4.ico" sizes="any">
+	<link rel="icon" id="favicon" href="assets/cod4/icons/cod4.png" type="image/png" sizes="64x64">
 	<link href="css/style.css" rel="stylesheet">
-	<!-- shared first, then each game; js/shared/tabs.js runs below the navigation boxes -->
+	<!-- shared first, then each game's list of tabs; js/shared/tabs.js runs below the navigation
+	     boxes and loads each tab's own scripts (listed in js/<game>/game.js) when the tab is shown -->
 	<script src="js/shared/tablayout.js"></script>
 	<script src="js/shared/ui.js"></script>
+	<script src="js/shared/loader.js"></script>
 	<script src="js/shared/games.js"></script>
-	<script src="js/shared/decimal.js" defer></script>
-	<script src="js/shared/dvar-table.js" defer></script>
 	<script src="js/cod4/game.js"></script>
-	<script src="js/cod4/checkcfg.js" defer></script>
-	<script src="js/cod4/killfeed-icons.js" defer></script>
-	<script src="js/cod4/killfeed.js" defer></script>
-	<script src="js/cod4/rcon.js" defer></script>
-	<script src="js/cod4/serverconfig.js" defer></script>
-	<script src="js/cod4/dvars-data.js" defer></script>
-	<script src="js/cod4/dvars.js" defer></script>
-	<script src="js/cod4/scoreboard.js" defer></script>
-	<script src="js/cod4/minimap/icons.js" defer></script>
-	<script src="js/cod4/minimap/maps.js" defer></script>
-	<script src="js/cod4/minimap.js" defer></script>
-	<script src="js/cod4/filmtweaks-360.js" defer></script>
-	<script src="js/cod4/filmtweaks.js" defer></script>
-	<script src="js/cod4/faq.js" defer></script>
 	<script src="js/cod2/game.js"></script>
-	<script src="js/cod2/ui.js" defer></script>
-	<script src="js/cod2/dvars-data.js" defer></script>
-	<script src="js/cod2/dvars.js" defer></script>
-	<script src="js/cod2/rcon-data.js" defer></script>
-	<script src="js/cod2/rcon.js" defer></script>
-	<script src="js/cod2/name-data.js" defer></script>
-	<script src="js/cod2/text.js" defer></script>
-	<script src="js/cod2/namegen.js" defer></script>
-	<script src="js/cod2/chatgen.js" defer></script>
-	<script src="js/cod2/config-data.js" defer></script>
-	<script src="js/cod2/configcheck.js" defer></script>
-	<script src="js/cod2/server-data.js" defer></script>
-	<script src="js/cod2/serverconfig.js" defer></script>
-	<script src="js/cod2/maps-data.js" defer></script>
-	<script src="js/cod2/maps.js" defer></script>
-	<script src="js/cod2/grenades-data.js" defer></script>
-	<script src="js/cod2/tactics-data.js" defer></script>
-	<script src="js/cod2/tactics.js" defer></script>
 </head>
 
 <body>
@@ -122,7 +90,7 @@
 
 				<div class="actions">
 					<div class="tools">
-						<input class="visually-hidden" type="file" id="file" accept=".cfg">
+						<input class="visually-hidden" type="file" id="file" accept=".cfg" aria-label="Config file to load">
 						<button class="btn" type="button" id="upload">Load .cfg</button>
 						<button class="btn" type="button" id="copy" hidden>Copy</button>
 						<button class="btn" type="button" id="download" hidden>Download</button>
@@ -509,6 +477,7 @@
 						every server. r_filmUseTweaks is cheat protected: on a normal server its line does
 						nothing and every map keeps its own colours. On Promod the server switches it, and you
 						turn it on and off in the Promod quick menu: 2. Film Tweaks.</p>
+					<p class="mm-note ft-sun-console" id="ft-sun-console"></p>
 				</div>
 
 				<div class="kf-out ft-permap" role="group" aria-labelledby="ft-permap-title">
@@ -523,7 +492,8 @@
 							itself when the map changes); the console then shows the bind's name, which you can
 							change. With All maps on, one bind holds the same values for every map. The switches above (Use
 							tweaks, Film on, Invert) are the same for all maps and stay in the lines
-							above.</p>
+							above. Sunlight is not in the binds: it is one Promod setting for every map (Stock
+							follows each map by itself), set in Promod's menu.</p>
 						<div class="ft-permap-row">
 							<button class="ft-switch" type="button" role="switch" id="ft-allmaps-toggle"
 								aria-checked="true" aria-describedby="ft-allmaps-state"><span
@@ -536,6 +506,25 @@
 						<p class="ft-warn-line is-block" id="ft-permap-warn" role="status" hidden></p>
 					</div>
 					<pre class="kf-output" id="ft-permap-output"></pre>
+
+					<div class="ft-toggles-box" role="group" aria-labelledby="ft-toggles-title">
+						<div class="kf-out-head ft-sub-head">
+							<span class="kf-out-title" id="ft-toggles-title">Promod toggles</span>
+							<button class="btn btn-sm" type="button" id="ft-copy-toggles">Copy</button>
+						</div>
+						<div class="ft-permap-body">
+							<p class="ft-import-label">Keys for Promod's own graphics toggles, the same as Toggle
+								Lighting and Toggle Film Tweaks in Promod's Controls menu.</p>
+							<div class="ft-toggles" id="ft-toggles"></div>
+						</div>
+						<pre class="kf-output" id="ft-toggles-output"></pre>
+					</div>
+
+					<div class="ft-copyall">
+						<button class="btn" type="button" id="ft-copy-allbinds">Copy all binds</button>
+						<span class="ft-import-label">The Promod toggles that are on, then the filmtweak
+							bind(s).</span>
+					</div>
 				</div>
 			</div>
 		</section>
@@ -835,7 +824,7 @@
 
 				<div class="actions">
 					<div class="tools">
-						<input class="visually-hidden" type="file" id="k2-file" accept=".cfg,.txt">
+						<input class="visually-hidden" type="file" id="k2-file" accept=".cfg,.txt" aria-label="Config file to load">
 						<button class="btn" type="button" id="k2-load">Load .cfg</button>
 						<button class="btn" type="button" id="k2-example">Example</button>
 						<button class="btn" type="button" id="k2-clear">Clear</button>

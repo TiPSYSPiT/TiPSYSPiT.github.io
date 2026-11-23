@@ -64,7 +64,7 @@
 		card.appendChild(open);
 
 		var body = el("div", "m2-body");
-		body.appendChild(el("h3", "m2-name", map.name));
+		body.appendChild(el("h2", "m2-name", map.name));
 		body.appendChild(el("code", "rc-code m2-id", map.id));
 		var more = el("button", "btn btn-sm m2-more", "Details");
 		more.type = "button";

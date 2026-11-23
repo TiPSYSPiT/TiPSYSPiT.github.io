@@ -149,16 +149,35 @@ on Backlot, Citystreets, Crash, Crossfire and Strike.
   the share cut at white of each underneath.
   Promod server applies Promod's `r_desaturation 0` and `r_filmTweakInvert 0`;
   Mark lost detail shows where colours are cut at white or near black.
+- The tab opens with filmtweaks on (`r_filmUseTweaks 1`, `r_filmTweakEnable 1`; the
+  game's own default is 0 for both); Reset, a preset or imported lines that
+  leave either out turn it on too. Imported lines that set one to 0 keep it,
+  with a hint under the switch.
+- Sunlight (`r_lightTweakSunLight`): Promod's three settings, 1.2 (where new
+  players start), Stock (the map's own: Backlot 1.3, Citystreets 0.78, Crash
+  1.3, Crossfire 1, Strike 1, from Promod's map scripts, the same as each map's
+  worldspawn) and Off. It is cheat protected, reset at every map load and set
+  by Promod at every spawn, so there is no config line and nothing in the
+  binds: the tab says how to set it in Promod (Graphics, 1. Lighting, or a key
+  bound to `openscriptmenu quickpromodgfx 1`). The preview scales the sun's
+  share of the light as the game does (`sunColor × (sunlight − min)`), from a
+  second render of every spot without sun (`<map>_<spot>_sunoff.js`, loaded
+  only when the sunlight is not Stock).
 - Cheat protected and Promod tags on the dvars, a warning when Promod would
   block a setting, presets (six suggestions, then TiPSY's and four examples
   that set every dvar, `r_gamma` too; each with a thumbnail on the shown map; a
   preset sets all five maps at once), randomize and
   fine-tune, importing pasted lines and a link that holds the settings.
 - After Console commands, the per-map setup. All maps is on when the tab
-  opens: one `bind` (F1) with brightness, contrast, tints, desaturation and
+  opens: one `bind` (F3) with brightness, contrast, tints, desaturation and
   `r_gamma`, ending in `echo ^8[^9ALL_MAPS^8]^7`. Off: one bind per map,
   ending in `echo ^8[^9BACKLOT^8]^7` (the map's name in upper case); a key per
-  map (F1 to F5), with a warning when two maps share one. Each bind's name can
+  map (F3 to F7). Under them two Promod toggles, each with its own key and
+  on / off: `bind F1 "openScriptMenu quickpromodgfx 1;echo ^8[^9TOGGLE_LIGHTING^8]^7"`
+  (Promod's Toggle Lighting: 1.2, Stock, Off) and `quickpromodgfx 2` on F2
+  (Toggle Film Tweaks: `r_filmUseTweaks` on / off), tagged Promod only. A
+  warning when two binds that are written share a key; Copy all binds copies
+  the toggles, then the filmtweak bind(s). Each bind's name can
   be changed (letters, numbers, spaces, `_ - .` and colour codes `^0`–`^9`;
   empty is the default, ↺ resets it).
 - Under the preview, a note that the result looks different from monitor to
@@ -167,7 +186,8 @@ on Backlot, Citystreets, Crash, Crossfire and Strike.
   viewer's 3D maps (lightmaps, light grid, sun shadows, fog, sky), before any
   film pass: `<map>_<spot>.js` the start view (1280×688), `360/<map>_<spot>.js`
   the six 2048×2048 faces of the 360° view, loaded only when the spot is shown
-  (1024 on a phone).
+  (1024 on a phone) and let go when you leave the tab. The start views of the
+  other maps load when All maps opens.
   The spawns are the S&D spawn point nearest the spawns' middle; A, B and mid
   are where the players of a recorded match stood most often there.
 
@@ -200,9 +220,9 @@ the game draws it, in CoD2's own font with its drop shadow; copy the
   the selection. `^8` and `^9` are the team colors (allies, axis) and change per
   map; pick the allies side to see theirs. Random colors per letter or word,
   and presets to start from.
-- The preview and the command show the name as the server stores it: the
-  client drops `"` `;` `\` and turns `%` into `.`, the server removes `^0`,
-  leading spaces, more than 3 spaces in a row and a trailing `^`, keeps at most
+- The preview and the command show the name as a stock 1.3 server stores it:
+  the client drops `"` `;` `\` and turns `%` into `.`, the server removes `^0`
+  (a CoD2x server keeps it; the warning says so), leading spaces, more than 3 spaces in a row and a trailing `^`, keeps at most
   31 bytes (each `^X` counts 2) and turns a name with nothing visible into
   `UnnamedPlayer`. The counter shows the bytes; a warning says what changed and
   why, including zPAM's rules for empty names and `[{…}]`. The colors show on
@@ -418,10 +438,12 @@ setting does not stick, and how to set up a zPAM server.
 
 1. Add its panel to `index.html` (`<section class="panel" id="panel-..." role="tabpanel"
    aria-labelledby="tab-..." tabindex="0" hidden>`).
-2. Add an entry to the game's `tabs` in `js/<game>/game.js`: tab id, panel id, label
-   and the slug for its link.
-3. Put the tool's script in `js/<game>/` and add it to `index.html` after the
-   shared scripts, if it has one.
+2. Add an entry to the game's `tabs` in `js/<game>/game.js`: tab id, panel id, label,
+   the slug for its link and, if it has any, its `scripts` in the order they run
+   (shared helpers and data files first).
+3. Put the tool's script in `js/<game>/`. It is loaded the first time its tab
+   is shown (or its tab button is pointed at), not with the page, so a visit
+   only downloads the open tab's scripts.
 
 The game switcher, the tab bars and the links are built from the `game.js` files;
 a new game is one more folder `js/<game>/` with its `game.js`, loaded after
@@ -431,18 +453,26 @@ a new game is one more folder `js/<game>/` with its `game.js`, loaded after
 
 The JavaScript is split by game: `js/shared/` holds only what works for any game
 and gets everything game-specific as configuration; `js/cod4/` and `js/cod2/`
-never refer to each other. All of it loads as plain scripts, shared first.
+never refer to each other. All of it loads as plain scripts, so the page also
+works from disk: `index.html` loads the shared ones and each game's `game.js`,
+and `js/shared/tabs.js` loads a tab's own scripts (listed in its `game.js`
+entry) through `js/shared/loader.js` when the tab is first shown. Until they
+have run, the tab's content and the footer stay invisible, so nothing jumps.
 
 ```
 index.html              the page
 css/style.css           styling, light and dark
 js/shared/games.js      the list of games, filled by each js/<game>/game.js
-js/shared/tabs.js       builds the game switcher and tab bars, handles the links
+js/shared/tabs.js       builds the game switcher and tab bars, handles the links,
+                        loads a tab's scripts when it is first shown
+js/shared/loader.js     loads scripts on demand, in order, as plain <script> tags
 js/shared/tablayout.js  the tab bar's column or row, applied before the page is drawn
 js/shared/decimal.js    number fields: decimal point, limits, - and + buttons
 js/shared/ui.js         small helpers every tool uses: copy to clipboard, the status
                         line, building elements, escaping HTML
-js/shared/dvar-table.js the table of a dvars tab, set up by js/<game>/dvars.js
+js/shared/dvar-table.js the table of a dvars tab, set up by js/<game>/dvars.js; it
+                        adds the rows a part at a time, with the column widths
+                        of all of them
 js/cod4/game.js         CoD4 and its tabs
 js/cod4/                one script per tab: checkcfg.js, rcon.js, serverconfig.js,
                         dvars.js, killfeed.js, scoreboard.js, minimap.js,
@@ -452,7 +482,8 @@ js/cod4/killfeed-icons.js
                         the killfeed icons as data URLs, so they can be measured
                         from disk too
 js/cod4/minimap/        minimap data: maps.js and icons.js, and one script per map
-                        with its texture, loaded when that map is picked
+                        with its texture, loaded when that map is picked (Backlot
+                        X uses Backlot's: the same texture, "imageFrom" in maps.js)
 js/cod2/game.js         CoD2 and its tabs
 js/cod2/ui.js           the copy buttons of the CoD2 tabs
 js/cod2/dvars.js        the dvars tab
@@ -477,11 +508,13 @@ js/cod2/grenades-data.js
                         each nation's grenades and HUD icons, for the board
 js/cod2/maps/           one script per map with its overhead images for the board,
                         loaded when the board opens that map
-assets/cod4/            icons/cod4.ico and cod4.png (browser tab and game switcher,
-                        from the CoD4 demo viewer), scoreboard/preview-bg.png,
+assets/cod4/            icons/cod4.png (browser tab and game switcher, from the
+                        CoD4 demo viewer; cod4.ico is not used by the page),
+                        scoreboard/preview-bg.png (loaded with the scoreboard tab),
                         filmtweaks/: one script per map with its base image for the
                         filmtweaks preview, loaded when that tab opens
-assets/cod2/            icons/cod2.ico and cod2.png (from the CoD2 demo viewer),
+assets/cod2/            icons/cod2.png (from the CoD2 demo viewer; cod2.ico is not
+                        used by the page),
                         maps/: loading screens, top-down renders and zPAM radars
 tools/                  build-cod4-dvars.py rebuilds js/cod4/dvars-data.js from
                         CoD4, CoD4x and Promod X; build-minimap.py rebuilds

@@ -57,7 +57,7 @@
 		{
 			title: "Logging",
 			lines: [
-				{ code: 'set logfile "1"', desc: "0 off, 1 write asynchronously, 2 flush on every write. Default 1." },
+				{ code: 'set logfile "1"', desc: "0 off, 1 write asynchronously, 2 flush on every write. Default 0." },
 				{ code: 'set g_log "games_mp.log"', desc: "File name. Default games_mp.log." },
 				{ code: 'set g_logsync "0"', desc: "Synchronous logging on or off. Default off." }
 			],
@@ -100,7 +100,7 @@
 			title: "Anti-cheat",
 			lines: [
 				{ code: 'set sv_cheats "0"', desc: "Cheat-protected dvars. Off for anything competitive." },
-				{ code: 'set sv_pure "1"', desc: "Refuse clients with modified iwd files. Default off." },
+				{ code: 'set sv_pure "1"', desc: "Refuse clients with modified iwd files. Default on." },
 				{ code: 'set sv_punkbuster "0"', desc: "PunkBuster. Default on." },
 				{ code: 'set sv_disableClientConsole "0"', desc: "Take the console away from clients. Default off." },
 				{ code: 'set g_no_script_spam "1"', desc: "Silence script debug output. Default off." },

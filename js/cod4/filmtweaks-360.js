@@ -15,6 +15,34 @@
 {
 	"use strict";
 
+	// A face goes onto the graphics card in this many strips, one per task.
+	var STRIPS = 4;
+
+	// The next task at once (a timer would wait at least 4 ms after a few
+	// rounds), still letting the page draw in between.
+	var nextTask = (function ()
+	{
+		if (typeof window.MessageChannel !== "function")
+		{
+			return function (callback) { window.setTimeout(callback, 0); };
+		}
+		var channel = new window.MessageChannel();
+		var queue = [];
+		channel.port1.onmessage = function ()
+		{
+			var callback = queue.shift();
+			if (callback)
+			{
+				callback();
+			}
+		};
+		return function (callback)
+		{
+			queue.push(callback);
+			channel.port2.postMessage(0);
+		};
+	})();
+
 	// A ray per pixel into the cube map, drawn upside down into the frame
 	// buffer, so its first row is the picture's top row, as in an image the
 	// film pass reads. The cube's faces are stored in WebGL cube map space,
@@ -28,8 +56,13 @@
 		"\tgl_Position = vec4(a_pos.x, -a_pos.y, 0.0, 1.0);\n" +
 		"}\n";
 
+	// With another sunlight: the same view without sun (u_off) plus u_sun times
+	// the sun's share - the game scales its sun's colour the same way, so
+	// the picture is linear in it.
 	var PANO_FRAGMENT =
 		"uniform samplerCube u_cube;\n" +
+		"uniform samplerCube u_off;\n" +
+		"uniform float u_sun;\n" +
 		"uniform vec3 u_f;\n" +
 		"uniform vec3 u_r;\n" +
 		"uniform vec3 u_u;\n" +
@@ -38,7 +71,10 @@
 		"void main()\n" +
 		"{\n" +
 		"\tvec3 d = u_f + v_ndc.x * u_tan.x * u_r + v_ndc.y * u_tan.y * u_u;\n" +
-		"\tgl_FragColor = vec4(textureCube(u_cube, vec3(d.x, d.z, -d.y)).rgb, 1.0);\n" +
+		"\tvec3 c = vec3(d.x, d.z, -d.y);\n" +
+		"\tvec3 lit = textureCube(u_cube, c).rgb;\n" +
+		"\tvec3 dark = textureCube(u_off, c).rgb;\n" +
+		"\tgl_FragColor = vec4(u_sun == 1.0 ? lit : dark + u_sun * (lit - dark), 1.0);\n" +
 		"}\n";
 
 	// The longest side drawn, so a large screen does not cost more than it shows.
@@ -101,7 +137,7 @@
 			return u;
 		}
 
-		var pano = program(PANO_VERTEX, PANO_FRAGMENT, ["u_cube", "u_f", "u_r", "u_u", "u_tan"]);
+		var pano = program(PANO_VERTEX, PANO_FRAGMENT, ["u_cube", "u_off", "u_sun", "u_f", "u_r", "u_u", "u_tan"]);
 		var film = program(filmVertex, filmFragment, ["u_image", "u_bias", "u_base", "u_delta", "u_gamma", "u_clip"]);
 		if (pano === null || film === null)
 		{
@@ -140,6 +176,7 @@
 		}
 
 		var cubes = {};
+		var pending = {};          // key -> texture still being filled
 		var maxCube = gl.getParameter(gl.MAX_CUBE_MAP_TEXTURE_SIZE) || 0;
 
 		return {
@@ -154,55 +191,121 @@
 					gl.deleteTexture(cubes[key]);
 					delete cubes[key];
 				}
+				if (pending[key])
+				{
+					gl.deleteTexture(pending[key]);
+					delete pending[key];
+				}
 			},
 
 			// The six faces at size x size: from the pixels a 2D canvas
-			// decodes (as the flat preview does), smaller when asked.
-			upload: function (key, faces, size)
+			// decodes (as the flat preview does), smaller when asked. One face
+			// per task, so the page keeps drawing while a view goes onto the
+			// card; done(ok) when all six are there. A view dropped meanwhile
+			// is left unfinished: done(false, true).
+			upload: function (key, faces, size, done)
 			{
 				// (an error left from before is not this upload's)
 				for (var e = 0; e < 8 && gl.getError() !== gl.NO_ERROR; e++)
 				{
 					continue;
 				}
+				var tex = gl.createTexture();
+				pending[key] = tex;
+				var face = 0;
+				var row = 0;                // the next strip of the face being sent
+				var strip = Math.max(1, Math.ceil(size / STRIPS));
+				var data = null;            // the face's pixels, read once
+				var ok = true;
+
+				// Read back six times: a canvas kept in memory, not on the graphics
+				// card (no readback stalls, and the faces come out the same in
+				// every Chrome state; Firefox gives the same pixels either way).
 				var tmp = document.createElement("canvas");
 				tmp.width = size;
 				tmp.height = size;
-				var ctx = tmp.getContext("2d");
+				var ctx = tmp.getContext("2d", { willReadFrequently: true });
 				ctx.imageSmoothingQuality = "high";
-				var tex = gl.createTexture();
-				gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex);
-				gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-				gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-				gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-				for (var i = 0; i < 6; i++)
+				var readFace = function (img)
 				{
-					ctx.drawImage(faces[i], 0, 0, size, size);
-					var pixels = ctx.getImageData(0, 0, size, size);
-					gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, gl.RGBA, size, size, 0, gl.RGBA,
-						gl.UNSIGNED_BYTE, new Uint8Array(pixels.data.buffer));
-				}
-				gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-				gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-				gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-				// mipmaps keep a wide view from shimmering; WebGL 1 has them
-				// only for power-of-two sizes
-				if (gl2 || (size & (size - 1)) === 0)
+					ctx.drawImage(img, 0, 0, size, size);
+					return new Uint8Array(ctx.getImageData(0, 0, size, size).data.buffer);
+				};
+
+				var step = function ()
 				{
-					gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
-					gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-				}
-				else
-				{
-					gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-				}
-				cubes[key] = tex;
-				return gl.getError() === gl.NO_ERROR;
+					if (pending[key] !== tex)
+					{
+						done(false, true);     // dropped while loading
+						return;
+					}
+					try
+					{
+						gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex);
+						if (face < 6)
+						{
+							var target = gl.TEXTURE_CUBE_MAP_POSITIVE_X + face;
+							gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+							gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+							gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+							if (row === 0)
+							{
+								data = readFace(faces[face]);
+								gl.texImage2D(target, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+							}
+							// onto the card a strip at a time
+							var h = Math.min(strip, size - row);
+							gl.texSubImage2D(target, 0, 0, row, size, h, gl.RGBA, gl.UNSIGNED_BYTE,
+								data.subarray(row * size * 4, (row + h) * size * 4));
+							ok = ok && gl.getError() === gl.NO_ERROR;
+							row += h;
+							if (row >= size)
+							{
+								row = 0;
+								data = null;
+								face++;
+							}
+							nextTask(step);
+							return;
+						}
+						gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+						gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+						gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+						// mipmaps keep a wide view from shimmering; WebGL 1 has them
+						// only for power-of-two sizes
+						if (gl2 || (size & (size - 1)) === 0)
+						{
+							gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+							gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+						}
+						else
+						{
+							gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+						}
+						ok = ok && gl.getError() === gl.NO_ERROR;
+					}
+					catch (err)
+					{
+						ok = false;
+					}
+					delete pending[key];
+					if (ok)
+					{
+						cubes[key] = tex;
+					}
+					else
+					{
+						gl.deleteTexture(tex);
+					}
+					done(ok);
+				};
+				step();
 			},
 
 			// The view (yaw, pitch in degrees, z up; fov across) at w x h,
-			// then the film pass per part: [{ pass, x0, x1 }] in pixels.
-			draw: function (key, cam, w, h, parts, clip)
+			// then the film pass per part: [{ pass, x0, x1 }] in pixels. sun:
+			// { key, f } - the view without sun and the sun's share - or null.
+			draw: function (key, cam, w, h, parts, clip, sun)
 			{
 				if (w > MAX_W)
 				{
@@ -228,6 +331,11 @@
 				gl.activeTexture(gl.TEXTURE0);
 				gl.bindTexture(gl.TEXTURE_CUBE_MAP, cubes[key]);
 				gl.uniform1i(pano.u_cube, 0);
+				gl.activeTexture(gl.TEXTURE1);
+				gl.bindTexture(gl.TEXTURE_CUBE_MAP, sun && cubes[sun.key] ? cubes[sun.key] : cubes[key]);
+				gl.uniform1i(pano.u_off, 1);
+				gl.uniform1f(pano.u_sun, sun && cubes[sun.key] ? sun.f : 1);
+				gl.activeTexture(gl.TEXTURE0);
 				gl.uniform3f(pano.u_f, f[0], f[1], f[2]);
 				gl.uniform3f(pano.u_r, r[0], r[1], r[2]);
 				gl.uniform3f(pano.u_u, u[0], u[1], u[2]);

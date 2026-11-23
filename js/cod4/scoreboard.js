@@ -60,9 +60,11 @@
 
 	// CG_BackdropLeft measures against the virtual screen, which is
 	// aspectRatio * 480 wide. The backdrop is a real screenshot, so its own
-	// aspect ratio is the screen the board is placed on. Read from the image
-	// once it loads; until then, assume the 16:9 most people play on.
-	var bgAspect = 16 / 9;
+	// aspect ratio is the screen the board is placed on: 1672 x 941 pixels
+	// (assets/cod4/scoreboard/preview-bg.png; change both together). Fixed
+	// here so the 800 KB picture is only fetched when the tab is shown, by
+	// the CSS background, instead of on every page load to measure it.
+	var bgAspect = 1672 / 941;
 
 	function virtualWidth() { return bgAspect * 480; }
 
@@ -554,25 +556,6 @@
 		screenBox.style.transform = "scale(" + previewBox.clientWidth / virtualWidth() + ")";
 	}
 
-	// Ask the backdrop how wide the screen behind the board is.
-	function readBackdropAspect()
-	{
-		if (previewBox === null) { return; }
-		var url = /url\(["']?(.*?)["']?\)/.exec(window.getComputedStyle(previewBox).backgroundImage);
-		if (url === null) { return; }
-
-		var probe = new window.Image();
-		probe.onload = function ()
-		{
-			if (probe.naturalWidth > 0 && probe.naturalHeight > 0)
-			{
-				bgAspect = probe.naturalWidth / probe.naturalHeight;
-				update();
-			}
-		};
-		probe.src = url[1];
-	}
-
 	/* ---------- config output ---------- */
 
 	function valueFor(f)
@@ -918,7 +901,6 @@
 		buildControls();
 		buildPresets();
 		update();
-		readBackdropAspect();
 
 		window.addEventListener("resize", fitPreview);
 

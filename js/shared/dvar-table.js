@@ -7,8 +7,14 @@
  * field the sources do not state is missing and shows as a dash; nothing is
  * filled in by guessing.
  *
- * The rows are built once. Search, the filters and sorting only hide and
- * reorder them, so typing stays cheap with over a thousand of them. A click
+ * Over a thousand rows are too many to lay out at once without a stall, so
+ * the table shows the rows that match in parts: the first CHUNK at once, the
+ * rest a part at a time while the browser is idle or the list is scrolled
+ * near its end (so the browser's own find still reaches every row after a
+ * moment). Search, the filters and sorting start again from the first part.
+ * The column widths still come from all the rows: a few invisible rows
+ * (visibility: collapse, a tbody of their own) hold the widest cells of each
+ * column, so the columns do not change as more rows come in. A click
  * on a name copies it as a config line with its default; a click on a
  * protection tag
  * (or the small "i" of a protection without a tag) opens a popover with the
@@ -36,6 +42,8 @@
 	var TAG_CLASSES = { cheat: "d2-cheat", enforced: "dv-tag dv-tag-enforced", tag: "dv-tag" };
 	var POP_GAP = 6;
 	var POP_MARGIN = 16;
+	var CHUNK = 200;            // rows laid out at a time
+	var SIZERS = 6;             // candidates per column for its widest cell
 
 	// Numbers already carry a point; "inf" is the engine's FLT_MAX / INT_MAX.
 	function showValue(value)
@@ -83,7 +91,12 @@
 	function DvarTable(config)
 	{
 		var entries = [];
-		var rows = [];
+		var rowCache = [];          // index -> the row's HTML, built when first needed
+		var order = [];             // entry indexes A to Z
+		var matches = [];           // the matching indexes in the shown order
+		var shownRows = 0;          // how many of them are in the table
+		var fillTimer = null;
+		var panelBox = null;
 		var body = null;
 		var searchBox = null;
 		var countBox = null;
@@ -186,15 +199,158 @@
 				"</tr>";
 		}
 
-		function render()
+		function rowFor(index)
+		{
+			if (rowCache[index] === undefined)
+			{
+				rowCache[index] = rowHtml(entries[index], index);
+			}
+			return rowCache[index];
+		}
+
+		// The rows of matches[from .. to) as one piece of HTML.
+		function htmlFor(from, to)
 		{
 			var html = [];
-			for (var i = 0; i < entries.length; i++)
+			for (var i = from; i < to; i++)
 			{
-				html.push(rowHtml(entries[i], i));
+				html.push(rowFor(matches[i]));
 			}
-			body.innerHTML = html.join("");
-			rows = [].slice.call(body.querySelectorAll(".d2-row"));
+			return html.join("");
+		}
+
+		function cancelFill()
+		{
+			if (fillTimer === null)
+			{
+				return;
+			}
+			if (window.cancelIdleCallback)
+			{
+				window.cancelIdleCallback(fillTimer);
+			}
+			else
+			{
+				window.clearTimeout(fillTimer);
+			}
+			fillTimer = null;
+		}
+
+		// The next part of the rows, while the panel shows; then the next one.
+		function addChunk()
+		{
+			fillTimer = null;
+			if (shownRows >= matches.length || panelBox === null || panelBox.hidden)
+			{
+				return;
+			}
+			var to = Math.min(matches.length, shownRows + CHUNK);
+			body.insertAdjacentHTML("beforeend", htmlFor(shownRows, to));
+			shownRows = to;
+			scheduleFill();
+		}
+
+		function scheduleFill()
+		{
+			if (fillTimer !== null || shownRows >= matches.length)
+			{
+				return;
+			}
+			fillTimer = window.requestIdleCallback
+				? window.requestIdleCallback(addChunk, { timeout: 500 })
+				: window.setTimeout(addChunk, 50);
+		}
+
+		// The table from its first rows again (after a search, a filter or a sort).
+		function render()
+		{
+			cancelFill();
+			shownRows = Math.min(matches.length, CHUNK);
+			body.innerHTML = htmlFor(0, shownRows);
+			scheduleFill();
+		}
+
+		// A cell's plain text, line by line, to find each column's widest cells.
+		function columnTexts(entry)
+		{
+			var spec = config.protections[protectionType(entry)];
+			var shown = function (v) { var t = showValue(v); return t === null ? "-" : t === "" ? '""' : t; };
+			var def = [shown(entry.d) + (entry.dn && config.defaultFrom[entry.dn] ? " cfg" : "")];
+			if (entry.x)
+			{
+				Object.keys(entry.x).forEach(function (source)
+				{
+					var alt = entry.x[source];
+					var parts = [];
+					if (alt.default !== undefined) { parts.push(showValue(alt.default)); }
+					if (alt.min !== undefined || alt.max !== undefined)
+					{
+						parts.push("range " + (showValue(alt.min) || "?") + " – " + (showValue(alt.max) || "?"));
+					}
+					def.push(config.sources[source] + ": " + parts.join(", "));
+				});
+			}
+			var desc = [(entry.ds || "-") + (entry.dsn ? " " + entry.dsn : "")];
+			if (entry.v && entry.v.length)
+			{
+				desc.push("values: " + entry.v.join(" · "));
+			}
+			return [
+				[entry.n + (spec ? " " + (spec.label || "i") : "")],
+				def,
+				[shown(entry.mn)],
+				[shown(entry.mx)],
+				[shown(entry.t)],
+				desc,
+				[entry.n]           // (sources: see buildSizers)
+			];
+		}
+
+		// Invisible rows with the widest cells of every column (longest line and
+		// longest word, a few candidates each), so the columns are as wide as with
+		// every row in the table.
+		function buildSizers()
+		{
+			var picks = {};
+			var lists = [];
+			var sourceSets = {};
+			entries.forEach(function (entry, index)
+			{
+				// The source cell holds only pills, one per source: one row of each
+				// set of sources is exact, where counting letters is not.
+				if (!sourceSets[entry.s.join(" ")])
+				{
+					sourceSets[entry.s.join(" ")] = true;
+					picks[index] = true;
+				}
+				columnTexts(entry).forEach(function (lines, col)
+				{
+					var longest = 0;
+					var word = 0;
+					lines.forEach(function (line)
+					{
+						longest = Math.max(longest, line.length);
+						line.split(/\s+/).forEach(function (w) { word = Math.max(word, w.length); });
+					});
+					(lists[col * 2] = lists[col * 2] || []).push([longest, index]);
+					(lists[col * 2 + 1] = lists[col * 2 + 1] || []).push([word, index]);
+				});
+			});
+			lists.forEach(function (list)
+			{
+				list.sort(function (a, b) { return b[0] - a[0]; });
+				list.slice(0, SIZERS).forEach(function (pair) { picks[pair[1]] = true; });
+			});
+			var sizer = document.createElement("tbody");
+			sizer.className = "d2-sizer";
+			sizer.setAttribute("aria-hidden", "true");
+			sizer.innerHTML = Object.keys(picks).map(function (index)
+			{
+				// never clicked: no data-index / data-tag, no tab stops
+				return rowHtml(entries[Number(index)], -1).replace(/ data-(index|tag)="-1"/g, "")
+					.replace(/<button /g, '<button tabindex="-1" ');
+			}).join("");
+			body.parentNode.appendChild(sizer);     // after the rows: they keep their borders exactly
 		}
 
 		/* ---------- protection popover ---------- */
@@ -288,22 +444,19 @@
 			{
 				sources[box.getAttribute("data-source")] = box.checked;
 			});
+			var fromSource = function (source) { return sources[source]; };
 
 			closePop(false);
-			var shown = 0;
-			for (var i = 0; i < entries.length; i++)
+			var list = ascending ? order : order.slice().reverse();
+			matches = list.filter(function (i)
 			{
 				var e = entries[i];
-				var match = (query === "" || e.haystack.indexOf(query) !== -1) &&
-					protectionMatches(e, wanted) &&
-					e.s.some(function (s) { return sources[s]; });
-				rows[i].hidden = !match;
-				if (match)
-				{
-					shown++;
-				}
-			}
+				return (query === "" || e.haystack.indexOf(query) !== -1) &&
+					protectionMatches(e, wanted) && e.s.some(fromSource);
+			});
+			render();
 
+			var shown = matches.length;
 			setCount(shown);
 			if (emptyBox !== null)
 			{
@@ -316,15 +469,9 @@
 			}
 		}
 
-		function sortRows()
+		// A to Z or Z to A: the order is worked out once, a click only flips it.
+		function showSort()
 		{
-			var order = rows.slice().sort(function (a, b)
-			{
-				var x = entries[Number(a.querySelector(".d2-name").getAttribute("data-index"))].key;
-				var y = entries[Number(b.querySelector(".d2-name").getAttribute("data-index"))].key;
-				return (x < y ? -1 : x > y ? 1 : 0) * (ascending ? 1 : -1);
-			});
-			order.forEach(function (row) { body.appendChild(row); });
 			if (sortHeader !== null)
 			{
 				sortHeader.setAttribute("aria-sort", ascending ? "ascending" : "descending");
@@ -398,9 +545,33 @@
 				return e;
 			});
 
-			render();
-			sortRows();
-			setCount(entries.length);
+			order = entries.map(function (e, i) { return i; }).sort(function (a, b)
+			{
+				var x = entries[a].key;
+				var y = entries[b].key;
+				return x < y ? -1 : x > y ? 1 : 0;
+			});
+			panelBox = document.getElementById(config.panel);
+			buildSizers();
+			showSort();
+			applyFilter();
+
+			// Scrolled near the end of the rows: the next part at once.
+			var sentinel = document.createElement("div");
+			sentinel.className = "d2-sentinel";
+			sentinel.setAttribute("aria-hidden", "true");
+			body.closest(".dv-list").appendChild(sentinel);
+			if (typeof window.IntersectionObserver === "function")
+			{
+				new window.IntersectionObserver(function (seen)
+				{
+					if (seen[0].isIntersecting)
+					{
+						cancelFill();
+						addChunk();
+					}
+				}, { rootMargin: "800px 0px" }).observe(sentinel);
+			}
 
 			if (searchBox !== null)
 			{
@@ -418,7 +589,8 @@
 				{
 					closePop(false);
 					ascending = !ascending;
-					sortRows();
+					showSort();
+					applyFilter();
 				});
 			}
 			body.addEventListener("click", onListClick);
@@ -440,7 +612,24 @@
 				}
 			});
 			window.addEventListener("resize", function () { closePop(false); });
-			document.addEventListener("tabchange", function () { closePop(false); });
+			// Hidden, the rows cost nothing; shown again, the table starts from
+			// its first part, so showing the tab stays quick.
+			document.addEventListener("tabchange", function ()
+			{
+				closePop(false);
+				if (panelBox.hidden)
+				{
+					cancelFill();
+				}
+				else if (shownRows > CHUNK)
+				{
+					render();
+				}
+				else
+				{
+					scheduleFill();
+				}
+			});
 		}
 
 		if (document.readyState === "loading")

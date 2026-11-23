@@ -3321,7 +3321,8 @@ window.MINIMAP_MAPS = [
 		"texture": [
 			1024,
 			1024
-		]
+		],
+		"imageFrom": "mp_backlot"
 	},
 	{
 		"id": "mp_cluster",

@@ -10,7 +10,9 @@
  *   - The server cleans the name (ClientCleanName, CoD2MP_s.exe 1.3): leading
  *     spaces go, more than 3 spaces in a row are cut to 3, ^0 is removed, a ^ at
  *     the end is dropped, at most 31 bytes are kept with ^X counting 2, and a
- *     name with nothing left becomes "UnnamedPlayer".
+ *     name with nothing left becomes "UnnamedPlayer". CoD2x patches the ^0 rule
+ *     out (src/shared/server.cpp, server_patch); the preview follows stock 1.3
+ *     and the warning says so.
  */
 (function ()
 {
@@ -164,7 +166,7 @@
 		}
 		if (notes.zero)
 		{
-			list.push("^0 (black) is removed from names by the server.");
+			list.push("A stock 1.3 server removes ^0 (black) from names, so the preview leaves it out; a CoD2x server keeps it.");
 		}
 		if (notes.stripped)
 		{
