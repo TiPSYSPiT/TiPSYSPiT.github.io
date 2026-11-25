@@ -5,16 +5,18 @@
         --promod <Promod X source> --promod-current <current Promod source tree>
         --ff-out <cod4-ff output folder>
 
-The published data was built with:
-    --cod4 C:/Claude/cod4 --dasm C:/Claude/cod4x-server/tools/cod4_dasm/src
-    --cod4x C:/Claude/cod4x-client --cod4x-server C:/Claude/cod4x-server
-    --promod C:/Claude/promod_x-master --promod-current C:/Claude/cod4-promod/source
-    --ff-out C:/Claude/cod4-ff/output
+The published data was built with these folders, side by side:
+    --cod4 cod4 --dasm cod4x-server/tools/cod4_dasm/src
+    --cod4x cod4x-client --cod4x-server cod4x-server
+    --promod promod_x-master --promod-current cod4-promod/source
+    --ff-out cod4-ff/output
 
 Python 3.10+, standard library only (plus cod4_winexe.py next to this file).
 Writes js/cod4/dvars-data.js (or --out): window.COD4_DVARS, one entry per
-dvar; js/cod4/dvars-proof.json: where each dvar was found; and prints a
-summary.
+dvar; js/cod4/dvars-proof.json: where each dvar was found;
+js/cod4/dvars-subset.js: window.COD4_DVAR_SUBSET, the few entries the
+filmtweaks, minimap and scoreboard tabs read (every dvar name their scripts
+quote), so they need not load the whole list; and prints a summary.
 
 Only CoD4 sources are read; no CoD2 data. A dvar is listed only with proof
 from them: a registration, a config line, a script or menu that uses it, or
@@ -164,7 +166,6 @@ SIGS = {
     "_Z17Dvar_RegisterVec3PKcffffftS0_": ("vec3", ["name", "v0", "v1", "v2", "min", "max", "flags", "desc"]),
     "_Z17Dvar_RegisterVec4PKcfffffftS0_": ("vec4", ["name", "v0", "v1", "v2", "v3", "min", "max", "flags", "desc"]),
 }
-FLOAT_KINDS = ("float", "color", "vec2", "vec3", "vec4")
 
 DB_RE = re.compile(r"^(\w+):\s*db\s+(.+)$", re.M)
 DD_RE = re.compile(r"^(\w+):\s*dd\s+(.+)$", re.M)
@@ -885,17 +886,29 @@ def dead_lines(text):
 FUNC_RE = re.compile(r"^[A-Za-z_][\w \t\*]*?\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{", re.M)
 
 
+def in_dedicated_branch(t, pos):
+    """Whether pos sits in the block of an "if (com_dedicated->integer)" that is still open."""
+    m = None
+    for m in re.finditer(r"\bif\s*\(\s*com_dedicated->integer\s*\)\s*\{", t[:pos]):
+        pass
+    if m is None:
+        return False
+    body = t[m.end():pos]
+    return body.count("{") >= body.count("}")
+
+
 def cod4x_source(store, root, flag_changes, label="CoD4x"):
     """Cvar_Register* calls of a CoD4x source tree, without the ones that are never built (#if 0) or
     sit in a function nothing calls (sv_bot.c's SV_BotInitCvars: its only call is inside #if 0)."""
-    texts = {p: open(p, encoding="latin-1").read() for p in glob.glob(os.path.join(root, "**", "*.c"), recursive=True)}
+    texts = {p: open(p, encoding="latin-1").read() for ext in ("*.c", "*.cpp")
+             for p in glob.glob(os.path.join(root, "**", ext), recursive=True)}
     dead = {p: dead_lines(t) for p, t in texts.items()}
     # references are counted without comments (Quake-style headers name the function they describe)
     plain = {p: blank_comments(t) for p, t in texts.items()}
     # the hand-written assembly calls C functions too, and CoD4x hooks many into the engine by address
     # (SetCall(0x..., Func)): any live reference counts, not only a call
     others = {p: (re.sub(r";[^\n]*", "", t) if p.lower().endswith(".asm") else blank_comments(t))
-              for ext in ("*.cpp", "*.asm", "*.h") for p in glob.glob(os.path.join(root, "**", ext), recursive=True)
+              for ext in ("*.asm", "*.h") for p in glob.glob(os.path.join(root, "**", ext), recursive=True)
               for t in [open(p, encoding="latin-1").read()]}
     live_calls = {}
 
@@ -933,6 +946,10 @@ def cod4x_source(store, root, flag_changes, label="CoD4x"):
             func = funcs[i][1] if i >= 0 else None
             if ln in dead[p] or (func and func != "main" and not called(func)):
                 skipped.append("%s (%s:%d)" % (a[0][1:-1], rel(p), ln))
+                continue
+            if in_dedicated_branch(plain[p], m.start()) and re.search(
+                    r"\bCvar_Register\w*\s*\(\s*" + re.escape(a[0]), plain[p][m.end():]):
+                skipped.append("%s (%s:%d, the dedicated server's value)" % (a[0][1:-1], rel(p), ln))
                 continue
             rec = {"reg": "cod4x", "type": kind, "flags": c_flags(a[-2]), "desc": c_value(a[-1])}
             cond = re.fullmatch(r"\s*(\w+)\s*\?\s*(.+?)\s*:\s*(.+?)\s*", a[-2])
@@ -1132,8 +1149,8 @@ def protection(e, flags, stock_flags, cod4x_flags, flag_changes, enforce, versio
 
     if stock_flags is not None and stock_flags & CHEAT:
         if cod4x_flags is not None and not cod4x_flags & CHEAT:
-            return ("CoD4x", "Registered with CVAR_CHEAT (0x80) in stock 1.7, but %s registers it without the "
-                             "flag: changeable without sv_cheats on CoD4x." % x_who, x_ref)
+            return ("Stock cheat", "Registered with CVAR_CHEAT (0x80) in stock 1.7, but %s registers it without "
+                                   "the flag: changeable without sv_cheats on CoD4x." % x_who, x_ref)
         return ("Engine", "Registered with CVAR_CHEAT (0x80) in the stock 1.7 binary. Only works with sv_cheats 1.",
                 stock_ref)
     if cod4x_flags is not None and cod4x_flags & CHEAT:
@@ -1269,7 +1286,7 @@ def build(args):
         item["v"] = main.get("values")
         item["f"] = flags
         item["c"] = None if flags is None else bool(flags & CHEAT) or bool(cod4x_flags and cod4x_flags & CHEAT)
-        if prot and prot[0] == "CoD4x" and "without the flag" in prot[1]:
+        if prot and prot[0] == "Stock cheat":
             item["c"] = False
         if prot and prot[0] == "Script":
             item["c"] = False
@@ -1287,6 +1304,29 @@ def build(args):
     report["removed (no proof)"] = removed
     report["dvars"] = len(entries)
     return entries, proofs, report
+
+
+# The tabs that read a few dvars' default, range and cheat flag; the subset holds every dvar
+# name their scripts quote ("r_filmTweakContrast"), so it follows the scripts by itself.
+SUBSET_READERS = ("filmtweaks.js", "minimap.js", "scoreboard.js")
+SUBSET_FIELDS = ("n", "d", "mn", "mx", "c")
+
+
+def write_subset(path, entries, readers_dir):
+    by_lower = {e["n"].lower(): e for e in entries}
+    names = set()
+    for reader in SUBSET_READERS:
+        text = open(os.path.join(readers_dir, reader), encoding="utf-8").read()
+        names.update(s.lower() for s in re.findall(r'"([A-Za-z_][A-Za-z0-9_]*)"', text) if s.lower() in by_lower)
+    subset = [OrderedDict((k, by_lower[n][k]) for k in SUBSET_FIELDS if by_lower[n].get(k) is not None)
+              for n in sorted(names, key=lambda n: by_lower[n]["n"].lower())]
+    body = json.dumps(subset, ensure_ascii=False, separators=(",", ":")).replace("},{", "},\n{")
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("/*\n * The CoD4 dvars the filmtweaks, minimap and scoreboard tabs read (n, d, mn, mx, c\n"
+                 " * as in dvars-data.js): every dvar name %s quote. Generated by\n"
+                 " * tools/build-cod4-dvars.py; do not edit by hand.\n */\n" % (", ".join(SUBSET_READERS[:-1]) + " and " + SUBSET_READERS[-1]))
+        fh.write("window.COD4_DVAR_SUBSET = " + body + ";\n")
+    return len(subset)
 
 
 def write_data(path, entries):
@@ -1331,10 +1371,15 @@ def main():
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "js", "cod4",
                                                   "dvars-data.js"))
     ap.add_argument("--proof-out", help="where the proofs go (default: dvars-proof.json next to --out)")
+    ap.add_argument("--subset-out", help="where the filmtweaks / minimap subset goes (default: dvars-subset.js "
+                                         "next to --out)")
     ap.add_argument("--summary")
     args = ap.parse_args()
     entries, proofs, report = build(args)
     write_data(args.out, entries)
+    subset_out = args.subset_out or os.path.join(os.path.dirname(os.path.abspath(args.out)), "dvars-subset.js")
+    report["subset entries"] = write_subset(subset_out, entries, os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "..", "js", "cod4"))
     proof_out = args.proof_out or os.path.join(os.path.dirname(os.path.abspath(args.out)), "dvars-proof.json")
     with open(proof_out, "w", encoding="utf-8", newline="\n") as fh:
         doc = OrderedDict([("about", "Where each dvar of dvars-data.js was found: [kind, file, place], strongest "

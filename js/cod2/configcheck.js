@@ -6,10 +6,11 @@
  *
  * How the game runs a config, mirrored here (CoD2 1.3, see the proofs in
  * config-data.js):
- *   - A line splits into commands at ; outside quotes; // starts a comment.
+ *   - A line splits into commands at ; outside quotes; // and block comments
+ *     are comments inside one command, so a ; after // still starts one.
  *   - set / seta / sets / setu and a bare "dvar value" set a dvar. A value the
- *     dvar does not take (out of range, not one of its choices) is rejected and
- *     the old value stays; read-only and write-protected dvars take nothing;
+ *     dvar does not take is rejected: out of range, the old value stays; not
+ *     one of its choices, the dvar goes back to its default; read-only and write-protected dvars take nothing;
  *     cheat protected ones nothing without sv_cheats 1; latched ones change on
  *     the next restart. Numbers are read like atoi / atof, so text reads as 0.
  *   - The last line that sets a dvar or binds a key wins.
@@ -22,9 +23,10 @@
 	var setHint = function () {};
 
 	var DEBOUNCE_MS = 150;
+	var SHOWN_MAX = 500;        // findings drawn in the list at most; the filters narrow it
 	var SET_COMMANDS = { set: true, seta: true, sets: true, setu: true };
 
-	// Categories in the summary, worst first. tone: the colour of the finding.
+	// Categories in the summary, worst first. tone: the color of the finding.
 	var CATEGORIES = [
 		{ id: "syntax", label: "Syntax", tone: "red", comment: true },
 		{ id: "value", label: "Invalid value", tone: "red", comment: true },
@@ -34,7 +36,8 @@
 		{ id: "zpam", label: "zPAM", tone: "plain", comment: false },
 		{ id: "cod2x", label: "CoD2x enforced", tone: "plain", comment: false },
 		{ id: "duplicate", label: "Duplicate", tone: "plain", comment: true },
-		{ id: "latched", label: "After restart", tone: "plain", comment: false }
+		{ id: "latched", label: "After restart", tone: "plain", comment: false },
+		{ id: "note", label: "Read as", tone: "plain", comment: false }
 	];
 
 	// One line per kind of finding, for the "Example" button.
@@ -60,12 +63,13 @@
 		"seta cg_drawCrosshiar \"1\"",
 		"set r_picmip abc",
 		"seta cl_hideServerIp",
-		"bind F6 \"say hello"
+		"// a note; say this runs"
 	].join("\n");
 
 	var dvars = {};
 	var cod2revOnly = {};       // dvars only the CoD2rev server has
 	var dvarNames = [];
+	var commandNames = [];      // as the game lists them, for "did you mean"
 	var commands = {};
 	var keyNames = {};
 
@@ -84,47 +88,112 @@
 
 	/* ---------- reading the config ---------- */
 
-	// One line: its commands (split at ; outside quotes, without the // comment),
-	// and whether a quote is left open.
-	function splitLine(line)
+	// The commands of one line, as the game splits them (Cbuf_Execute): at a ;
+	// outside quotes, every quote counting. A // does not stop it: in
+	// "// note; quit" the quit runs.
+	function splitCommands(line)
 	{
 		var parts = [];
-		var current = "";
-		var quoted = false;
+		var start = 0;
+		var quotes = 0;
 		for (var i = 0; i < line.length; i++)
 		{
 			var c = line.charAt(i);
-			if (!quoted && c === "/" && (line.charAt(i + 1) === "/" || line.charAt(i + 1) === "*"))
-			{
-				break;
-			}
 			if (c === "\"")
 			{
-				quoted = !quoted;
+				quotes++;
 			}
-			if (c === ";" && !quoted)
+			else if (c === ";" && quotes % 2 === 0)
 			{
-				parts.push(current);
-				current = "";
-				continue;
+				parts.push(line.slice(start, i));
+				start = i + 1;
+				quotes = 0;
 			}
-			current += c;
 		}
-		parts.push(current);
-		return { commands: parts.map(function (p) { return p.trim(); }).filter(function (p) { return p !== ""; }), open: quoted };
+		parts.push(line.slice(start));
+		return parts;
 	}
 
-	// Words of one command; a quoted word keeps its spaces.
+	// Blank for the tokenizer: up to a space, and every byte from 0x80 on (a
+	// signed char), so an accented letter outside quotes splits a word.
+	function isBlank(c)
+	{
+		var code = c.charCodeAt(0);
+		return code <= 32 || code >= 128;
+	}
+
+	// The words of one command (Cmd_TokenizeString): blanks, // (the rest of
+	// the command) and /* */ are skipped; a quoted word runs to the next quote
+	// (\" keeps a quote) or to the end; any other word to a blank, a quote or a
+	// comment. comment: a // or an unclosed /* ended the command.
 	function tokenize(command)
 	{
-		var tokens = [];
-		var re = /"([^"]*)"?|(\S+)/g;
-		var m;
-		while ((m = re.exec(command)) !== null)
+		var argv = [];
+		var i = 0;
+		var n = command.length;
+		for (;;)
 		{
-			tokens.push(m[1] !== undefined ? m[1] : m[2]);
+			while (i < n && isBlank(command.charAt(i)))
+			{
+				i++;
+			}
+			if (i >= n)
+			{
+				return { argv: argv, comment: false };
+			}
+			if (command.charAt(i) === "/" && command.charAt(i + 1) === "/")
+			{
+				return { argv: argv, comment: true };
+			}
+			if (command.charAt(i) === "/" && command.charAt(i + 1) === "*")
+			{
+				var end = command.indexOf("*/", i + 2);
+				if (end === -1)
+				{
+					return { argv: argv, comment: true };
+				}
+				i = end + 2;
+				continue;
+			}
+			var word = "";
+			if (command.charAt(i) === "\"")
+			{
+				for (i++; i < n && command.charAt(i) !== "\""; i++)
+				{
+					if (command.charAt(i) === "\\" && command.charAt(i + 1) === "\"")
+					{
+						i++;
+					}
+					word += command.charAt(i);
+				}
+				i++;
+			}
+			else
+			{
+				while (i < n && !isBlank(command.charAt(i)) && command.charAt(i) !== "\"" &&
+					!(command.charAt(i) === "/" && (command.charAt(i + 1) === "/" || command.charAt(i + 1) === "*")))
+				{
+					word += command.charAt(i);
+					i++;
+				}
+			}
+			argv.push(word);
 		}
-		return tokens;
+	}
+
+	// Each command of a text (a line, or what a bind runs) with its words;
+	// afterComment: it follows a // on the same line, so it runs although it
+	// looks commented out.
+	function commandsOf(text)
+	{
+		var afterComment = false;
+		return splitCommands(text).map(function (part)
+		{
+			var t = tokenize(part);
+			var out = { text: part, argv: t.argv, afterComment: afterComment };
+			afterComment = afterComment || t.comment;
+			return out;
+		});
 	}
 
 	/* ---------- checks ---------- */
@@ -161,7 +230,41 @@
 		return "";
 	}
 
-	// What the game makes of a value: { problem } or {} when it takes it.
+	// The choice the game picks for an enum value (Dvar_StringToEnum): the
+	// name (any case); else a number that is an index; else, for a number
+	// only, the first choice it starts; else none (-1). An empty value is
+	// index 0.
+	function enumIndex(choices, v)
+	{
+		var lower = v.toLowerCase();
+		for (var i = 0; i < choices.length; i++)
+		{
+			if (String(choices[i]).toLowerCase() === lower)
+			{
+				return i;
+			}
+		}
+		if (!/^\d*$/.test(v))
+		{
+			return -1;
+		}
+		var index = v === "" ? 0 : Number(v);
+		if (index < choices.length)
+		{
+			return index;
+		}
+		for (i = 0; i < choices.length; i++)
+		{
+			if (String(choices[i]).toLowerCase().indexOf(lower) === 0)
+			{
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	// What the game makes of a value: { problem } when it does not take it as
+	// written, { note } when it reads it differently, {} when it takes it.
 	function checkValue(d, value)
 	{
 		var v = value.trim();
@@ -170,6 +273,7 @@
 		var n = isNumber ? parseFloat(v.match(number)[0]) : 0;
 		var mn = bound(d.mn);
 		var mx = bound(d.mx);
+		var whole = /^[-+]?\d+$/.test(v);
 
 		switch (d.t)
 		{
@@ -177,6 +281,12 @@
 				if (!isNumber)
 				{
 					return { problem: "\"" + v + "\" is not a number; the game reads it as 0 (off)." };
+				}
+				if (!whole)
+				{
+					// Dvar_StringToBool: atoi, so only the whole part counts
+					return { note: d.n + ": the game reads \"" + v + "\" as " + parseInt(v, 10) + " (" +
+						(parseInt(v, 10) !== 0 ? "on" : "off") + "); only the whole number counts." };
 				}
 				return {};
 			case "int":
@@ -186,7 +296,7 @@
 					return { problem: "\"" + v + "\" is not a number; the game reads it as 0" +
 						((mn !== null && 0 < mn) || (mx !== null && 0 > mx) ? ", which is out of range, so it is rejected." : ".") };
 				}
-				if (d.t === "int" && !/^[-+]?\d+$/.test(v))
+				if (d.t === "int" && !whole)
 				{
 					n = parseInt(v, 10);
 				}
@@ -194,27 +304,53 @@
 				{
 					return { problem: n + " is out of range (" + rangeText(d) + "); the game rejects it and keeps the old value." };
 				}
+				if (d.t === "int" && !whole)
+				{
+					return { note: d.n + ": the game reads \"" + v + "\" as " + n + "; it takes whole numbers only." };
+				}
 				return {};
 			case "enum":
 				var choices = d.v || [];
-				var lower = v.toLowerCase();
-				var ok = choices.some(function (c) { return String(c).toLowerCase() === lower; }) ||
-					(/^\d+$/.test(v) && Number(v) < choices.length) ||
-					(lower !== "" && choices.some(function (c) { return String(c).toLowerCase().indexOf(lower) === 0; }));
-				return ok ? {} : { problem: "\"" + v + "\" is not one of " + choices.join(", ") + "; the game rejects it." };
+				if (choices.length === 0)
+				{
+					return {};   // the choices are not known (set at run time, like r_mode's)
+				}
+				if (enumIndex(choices, v) !== -1)
+				{
+					return {};
+				}
+				return { problem: "\"" + v + "\" is not one of " + choices.join(", ") + "; the game rejects it and sets " +
+					d.n + " back to its default" + (d.d !== undefined && d.d !== null && d.d !== "" ? " (" + d.d + ")" : "") + "." };
 			case "vec2":
 			case "vec3":
 			case "vec4":
-			case "color":
-				var want = d.t === "color" ? 4 : Number(d.t.charAt(3));
+				var want = Number(d.t.charAt(3));
 				var words = v.split(/\s+/).filter(function (w) { return w !== ""; });
-				if (words.length < (d.t === "color" ? 3 : want) || words.some(function (w) { return !number.test(w); }))
+				if (words.length < want || words.some(function (w) { return !number.test(w); }))
 				{
-					return { problem: d.t === "color" ? "A color is four numbers from 0 to 1: \"r g b a\"." : "Expects " + want + " numbers." };
+					return { problem: "Expects " + want + " numbers." };
 				}
-				if (d.t === "color" && words.some(function (w) { return parseFloat(w) < 0 || parseFloat(w) > 1; }))
+				return {};
+			case "color":
+				// Dvar_StringToColor: up to four numbers, a missing one is 0, each
+				// clamped to 0-1; the game takes any value.
+				var parts = v.split(/\s+/).filter(function (w) { return w !== ""; });
+				var read = [];
+				for (var i = 0; i < 4 && i < parts.length && number.test(parts[i]); i++)
 				{
-					return { problem: "Color values go from 0 to 1." };
+					read.push(parseFloat(parts[i].match(number)[0]));
+				}
+				var clamped = read.some(function (x) { return x < 0 || x > 1; });
+				if (read.length < 4 || clamped)
+				{
+					while (read.length < 4)
+					{
+						read.push(0);
+					}
+					return { note: d.n + ": the game reads this color as \"" + read.map(function (x)
+					{
+						return Math.min(1, Math.max(0, x));
+					}).join(" ") + "\" (r g b a, each from 0 to 1" + (parts.length < 4 ? "; a missing one is 0" : "") + ")." };
 				}
 				return {};
 			default:
@@ -222,13 +358,33 @@
 		}
 	}
 
-	// A close dvar name, for typos.
-	function suggestion(name)
+	// A close dvar name, for typos; withCommands: a command name as well. The
+	// answer is kept per word, as the names do not change.
+	var suggested = {};
+	var suggestedCount = 0;
+
+	function suggestion(name, withCommands)
+	{
+		var key = (withCommands ? "c|" : "d|") + name.toLowerCase();
+		if (!suggested.hasOwnProperty(key))
+		{
+			if (suggestedCount > 5000)
+			{
+				suggested = {};
+				suggestedCount = 0;
+			}
+			suggested[key] = closestName(name, withCommands);
+			suggestedCount++;
+		}
+		return suggested[key];
+	}
+
+	function closestName(name, withCommands)
 	{
 		var lower = name.toLowerCase();
 		var best = null;
 		var bestDistance = 3;
-		dvarNames.forEach(function (candidate)
+		(withCommands ? dvarNames.concat(commandNames) : dvarNames).forEach(function (candidate)
 		{
 			if (Math.abs(candidate.length - lower.length) >= bestDistance)
 			{
@@ -275,37 +431,39 @@
 		{
 			return null;
 		}
-		if (/^0x[0-9a-f]{2}$/i.test(key) || keyNames[key.toUpperCase()])
+		// "0x" and two hex digits, lower case as the game reads them (Key_StringToKeynum)
+		if (/^0x[0-9a-f]{2}$/.test(key) || keyNames[key.toUpperCase()])
 		{
 			return null;
 		}
 		return "\"" + key + "\" is not a key name, so the bind does nothing.";
 	}
 
-	function add(lineNo, category, message, ref)
+	// loc: { line, cmd }, the line and which of its commands (0 on).
+	function add(loc, category, message, ref)
 	{
-		findings.push({ line: lineNo, category: category, message: message, ref: ref || "" });
+		findings.push({ line: loc.line, cmd: loc.cmd, category: category, message: message, ref: ref || "" });
 	}
 
-	function checkDvar(lineNo, name, value, seen)
+	function checkDvar(loc, name, value, seen)
 	{
 		if (!/^\w+$/.test(name))
 		{
-			add(lineNo, "syntax", "\"" + name + "\" is not a valid dvar name (letters, digits and _ only).");
+			add(loc, "syntax", "\"" + name + "\" is not a valid dvar name (letters, digits and _ only).");
 			return;
 		}
 		var d = dvars[name.toLowerCase()];
 		if (!d && cod2revOnly[name.toLowerCase()])
 		{
-			add(lineNo, "unknown", cod2revOnly[name.toLowerCase()].n + " only exists on the CoD2rev server (a reverse-engineered " +
+			add(loc, "unknown", cod2revOnly[name.toLowerCase()].n + " only exists on the CoD2rev server (a reverse-engineered " +
 				"dedicated server), not in CoD2 1.3, CoD2x or zPAM.");
 			return;
 		}
 		if (!d)
 		{
 			var close = suggestion(name);
-			add(lineNo, "unknown", name + " is not a CoD2 dvar (stock 1.3, CoD2x or zPAM)" +
-				(close ? "; did you mean " + close + "?" : ". A mod may create it; otherwise it does nothing."));
+			add(loc, "unknown", name + " is not a CoD2 dvar (stock 1.3, CoD2x or zPAM)" +
+				(close ? "; did you mean " + close + "?" : "; set makes it a new dvar, which only a mod would read."));
 			return;
 		}
 
@@ -318,8 +476,12 @@
 			var result = checkValue(d, value);
 			if (result.problem)
 			{
-				add(lineNo, "value", d.n + ": " + result.problem);
+				add(loc, "value", d.n + ": " + result.problem);
 				takesIt = !/rejects/.test(result.problem);
+			}
+			else if (result.note)
+			{
+				add(loc, "note", result.note);
 			}
 		}
 
@@ -327,12 +489,12 @@
 		{
 			// The standard reason only repeats the message; keep what it adds (e.g. CoD2x lifting the flag).
 			var extra = (p[1] || "").replace(/^Registered with the cheat flag \(0x80\) by .*?\. Only works with sv_cheats 1\.\s*/, "");
-			add(lineNo, "cheat", d.n + " is cheat protected: it has no effect without sv_cheats 1." + (extra ? " " + extra : ""), p[2]);
+			add(loc, "cheat", d.n + " is cheat protected: it has no effect without sv_cheats 1." + (extra ? " " + extra : ""), p[2]);
 			takesIt = false;
 		}
 		else if (type === "Read-only" || type === "Write-protected")
 		{
-			add(lineNo, "locked", d.n + " is " + (type === "Read-only" ? "read-only" : "write-protected") +
+			add(loc, "locked", d.n + " is " + (type === "Read-only" ? "read-only" : "write-protected") +
 				": the game ignores this. " + (p[1] || ""), p[2]);
 			takesIt = false;
 		}
@@ -343,27 +505,27 @@
 		{
 			if (seen.dvars[key])
 			{
-				add(seen.dvars[key], "duplicate", d.n + " is set again in line " + lineNo + "; the later line wins.");
+				add(seen.dvars[key], "duplicate", d.n + " is set again in line " + loc.line + "; the later line wins.");
 			}
-			seen.dvars[key] = lineNo;
+			seen.dvars[key] = loc;
 		}
 		if (type === "set by zPAM" || type === "zPAM rules")
 		{
-			add(lineNo, "zpam", d.n + ": " + p[1], p[2]);
+			add(loc, "zpam", d.n + ": " + p[1], p[2]);
 		}
 		else if (type === "CoD2x enforced")
 		{
-			add(lineNo, "cod2x", d.n + ": " + p[1], p[2]);
+			add(loc, "cod2x", d.n + ": " + p[1], p[2]);
 		}
 		if (d.f !== undefined && (d.f & 0x20))
 		{
-			add(lineNo, "latched", d.n + " is latched: a new value applies after a restart of that part of the game " +
+			add(loc, "latched", d.n + " is latched: a new value applies after a restart of that part of the game " +
 				"(vid_restart, snd_restart, net_restart) or of the game. At game start that is no problem.");
 		}
 	}
 
 	// A command inside a bind or a line; returns nothing, adds findings.
-	function checkCommand(lineNo, tokens, seen, inBind)
+	function checkCommand(loc, tokens, seen, inBind)
 	{
 		var word = tokens[0];
 		var lower = word.toLowerCase();
@@ -372,15 +534,15 @@
 		{
 			if (tokens.length < 2)
 			{
-				add(lineNo, "syntax", lower + " without a dvar name.");
+				add(loc, "syntax", lower + " without a dvar name.");
 				return;
 			}
 			if (tokens.length < 3)
 			{
-				add(lineNo, "syntax", lower + " " + tokens[1] + " without a value; the game only prints its usage.");
+				add(loc, "syntax", lower + " " + tokens[1] + " without a value; the game only prints its usage.");
 				return;
 			}
-			checkDvar(lineNo, tokens[1], tokens.slice(2).join(" "), inBind ? { dvars: {} } : seen);
+			checkDvar(loc, tokens[1], tokens.slice(2).join(" "), inBind ? { dvars: {} } : seen);
 			return;
 		}
 
@@ -392,13 +554,13 @@
 			}
 			if (tokens.length < 2)
 			{
-				add(lineNo, "syntax", "bind without a key.");
+				add(loc, "syntax", "bind without a key.");
 				return;
 			}
 			var keyIssue = keyProblem(tokens[1]);
 			if (keyIssue)
 			{
-				add(lineNo, "syntax", keyIssue);
+				add(loc, "syntax", keyIssue);
 				return;
 			}
 			var k = tokens[1].length === 1 ? tokens[1].toLowerCase() : tokens[1].toUpperCase();
@@ -406,18 +568,11 @@
 			{
 				if (seen.keys[k])
 				{
-					add(seen.keys[k], "duplicate", "Key " + tokens[1] + " is bound again in line " + lineNo + "; the last one wins.");
+					add(seen.keys[k], "duplicate", "Key " + tokens[1] + " is bound again in line " + loc.line + "; the last one wins.");
 				}
-				seen.keys[k] = lineNo;
-				var inner = tokens.slice(2).join(" ");
-				splitLine(inner).commands.forEach(function (command)
-				{
-					var t = tokenize(command);
-					if (t.length)
-					{
-						checkCommand(lineNo, t, seen, true);
-					}
-				});
+				seen.keys[k] = loc;
+				// what the key runs: its commands, as the game splits them on each press
+				checkCommands(loc, commandsOf(tokens.slice(2).join(" ")), seen, true);
 			}
 			return;
 		}
@@ -427,7 +582,7 @@
 			var issue = keyProblem(tokens[1]);
 			if (issue)
 			{
-				add(lineNo, "syntax", issue);
+				add(loc, "syntax", issue);
 			}
 			return;
 		}
@@ -448,44 +603,52 @@
 			// "dvar value" sets it, a dvar alone prints it.
 			if (tokens.length > 1)
 			{
-				checkDvar(lineNo, word, tokens.slice(1).join(" "), inBind ? { dvars: {} } : seen);
+				checkDvar(loc, word, tokens.slice(1).join(" "), inBind ? { dvars: {} } : seen);
 			}
 			return;
 		}
 
 		if (/^[+-]/.test(word))
 		{
-			add(lineNo, "unknown", word + " is not a CoD2 action.");
+			var action = suggestion(word, true);
+			add(loc, "unknown", word + " is not a CoD2 action" + (action ? "; did you mean " + action + "?" : "."));
 			return;
 		}
 
-		var close = suggestion(word);
-		add(lineNo, "unknown", word + " is not a CoD2 command or dvar" +
+		var close = suggestion(word, true);
+		add(loc, "unknown", word + " is not a CoD2 command or dvar" +
 			(close ? "; did you mean " + close + "?" : "; the game prints \"Unknown command\"."));
+	}
+
+	// Commands of one line or bind: a command after a // runs (the ; ends the
+	// comment), so it is a finding of its own.
+	function checkCommands(loc, list, seen, inBind)
+	{
+		list.forEach(function (command, index)
+		{
+			if (command.argv.length === 0)
+			{
+				return;
+			}
+			var at = inBind ? loc : { line: loc.line, cmd: index };
+			if (command.afterComment)
+			{
+				add(at, "syntax", "\"" + command.text.trim() + "\" runs: it follows a //, but the ; before it ends the comment" +
+					(inBind ? " in what the key runs." : "."));
+			}
+			checkCommand(at, command.argv, seen, inBind);
+		});
 	}
 
 	function check(text)
 	{
 		findings = [];
-		lines = text.split(/\r?\n/);
+		lines = text.split(/\r\n|\r|\n/);
 		var seen = { dvars: {}, keys: {} };
 
 		lines.forEach(function (line, index)
 		{
-			var lineNo = index + 1;
-			var parts = splitLine(line);
-			if (parts.open)
-			{
-				add(lineNo, "syntax", "A quote is not closed; the rest of the line is read as one word.");
-			}
-			parts.commands.forEach(function (command)
-			{
-				var tokens = tokenize(command);
-				if (tokens.length)
-				{
-					checkCommand(lineNo, tokens, seen, false);
-				}
-			});
+			checkCommands({ line: index + 1, cmd: 0 }, commandsOf(line), seen, false);
 		});
 
 		var order = {};
@@ -536,6 +699,7 @@
 		var query = searchBox.value.trim().toLowerCase();
 		resultBox.textContent = "";
 		var shown = 0;
+		var list = document.createDocumentFragment();
 
 		findings.forEach(function (f)
 		{
@@ -545,6 +709,11 @@
 				return;
 			}
 			if (query !== "" && (f.message + " " + source).toLowerCase().indexOf(query) === -1)
+			{
+				return;
+			}
+			shown++;
+			if (shown > SHOWN_MAX)
 			{
 				return;
 			}
@@ -564,9 +733,14 @@
 			{
 				item.appendChild(el("p", "k2-ref", f.ref));
 			}
-			resultBox.appendChild(item);
-			shown++;
+			list.appendChild(item);
 		});
+		if (shown > SHOWN_MAX)
+		{
+			list.appendChild(el("li", "k2-item k2-more", "The first " + SHOWN_MAX + " of these " + shown +
+				" findings are listed; a category or the filter narrows them down. The cleaned config below has all of them."));
+		}
+		resultBox.appendChild(list);
 
 		var total = lines.join("").trim() === "" ? 0 : findings.length;
 		countBox.textContent = shown === total ? total + " findings" : shown + " of " + total + " findings";
@@ -576,26 +750,56 @@
 				: "No finding matches these filters.";
 	}
 
-	// The config with the lines that do nothing or break commented out.
+	// The config with the commands that do nothing or break commented out. A
+	// // only reaches the next ;, so a line with several commands keeps the
+	// others and gets one comment line per command it takes out.
 	function cleaned()
 	{
-		var reasons = {};
+		var reasons = {};   // line -> command -> labels
 		findings.forEach(function (f)
 		{
 			if (categoryOf(f.category).comment)
 			{
-				(reasons[f.line] = reasons[f.line] || []).push(categoryOf(f.category).label.toLowerCase());
+				var byCommand = reasons[f.line] = reasons[f.line] || {};
+				var why = byCommand[f.cmd] = byCommand[f.cmd] || [];
+				var label = categoryOf(f.category).label.toLowerCase();
+				if (why.indexOf(label) === -1)
+				{
+					why.push(label);
+				}
 			}
 		});
 		return lines.map(function (line, i)
 		{
-			var why = reasons[i + 1];
-			if (!why || line.trim() === "")
+			var byCommand = reasons[i + 1];
+			if (!byCommand || line.trim() === "")
 			{
 				return line;
 			}
-			var unique = why.filter(function (w, j) { return why.indexOf(w) === j; });
-			return "// [" + unique.join(", ") + "] " + line;
+			var parts = splitCommands(line);
+			if (parts.length === 1)
+			{
+				return "// [" + byCommand[0].join(", ") + "] " + line;
+			}
+			var kept = [];
+			var out = [];
+			parts.forEach(function (part, cmd)
+			{
+				if (byCommand[cmd])
+				{
+					out.push("// [" + byCommand[cmd].join(", ") + "] " + part.trim());
+				}
+				else
+				{
+					kept.push(part);
+				}
+			});
+			var rest = kept.join(";").replace(/\s+$/, "");
+			if (rest.trim() !== "")
+			{
+				out.unshift(rest);
+			}
+			return out.join("\r\n");
 		}).join("\r\n");
 	}
 
@@ -632,15 +836,20 @@
 
 	function download()
 	{
-		var blob = new Blob([cleaned()], { type: "text/plain" });
-		var url = URL.createObjectURL(blob);
+		// CoD2 reads a config as Windows-1252 bytes, as it was loaded
+		var out = window.UI.configBlob(cleaned(), "windows-1252");
+		var url = URL.createObjectURL(out.blob);
 		var a = document.createElement("a");
 		a.href = url;
-		a.download = fileName.replace(/\.cfg$/i, "") + "_checked.cfg";
+		a.download = fileName.replace(/\.[^.]*$/, "") + "_checked.cfg";
 		document.body.appendChild(a);
 		a.click();
 		a.remove();
 		window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+		if (out.lost > 0)
+		{
+			setHint(out.lost + " character(s) CoD2 cannot read (not in Windows-1252) were written as ?.", true);
+		}
 	}
 
 	function init()
@@ -661,7 +870,11 @@
 			dvars[d.n.toLowerCase()] = d;
 			dvarNames.push(d.n);
 		});
-		Object.keys(window.COD2_CONFIG.commands).forEach(function (name) { commands[name.toLowerCase()] = true; });
+		Object.keys(window.COD2_CONFIG.commands).forEach(function (name)
+		{
+			commands[name.toLowerCase()] = true;
+			commandNames.push(name);
+		});
 		window.COD2_NAMES.keys.names.forEach(function (name) { keyNames[name.toUpperCase()] = true; });
 
 		resultBox = document.getElementById("k2-results");
@@ -673,7 +886,20 @@
 		setHint = window.UI.hint(document.getElementById("k2-hint"));
 
 		input.addEventListener("input", schedule);
-		searchBox.addEventListener("input", renderResults);
+		input.addEventListener("paste", function ()
+		{
+			// pasted over the whole text: a new config, so the loaded file's name goes
+			if (input.selectionStart === 0 && input.selectionEnd === input.value.length)
+			{
+				fileName = "config_mp.cfg";
+			}
+		});
+		var searchTimer = 0;
+		searchBox.addEventListener("input", function ()
+		{
+			window.clearTimeout(searchTimer);
+			searchTimer = window.setTimeout(renderResults, DEBOUNCE_MS);
+		});
 		searchBox.addEventListener("search", renderResults);
 
 		summaryBox.addEventListener("click", function (event)
@@ -725,6 +951,7 @@
 		document.getElementById("k2-clear").addEventListener("click", function ()
 		{
 			input.value = "";
+			fileName = "config_mp.cfg";
 			activeCategory = "";
 			update();
 			input.focus();

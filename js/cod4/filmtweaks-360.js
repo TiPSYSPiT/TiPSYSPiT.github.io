@@ -6,7 +6,7 @@
  * place on the map, with no film pass. A frame is drawn in two passes, the
  * way the game draws its own: the view into an 8 bit picture first, then
  * the film pass over that picture - the preview's own shaders and
- * constants (filmtweaks.js hands them in), so the colours are the same as
+ * constants (filmtweaks.js hands them in), so the colors are the same as
  * in the flat preview.
  *
  * Plain script, no modules: also works from disk (file://).
@@ -57,7 +57,7 @@
 		"}\n";
 
 	// With another sunlight: the same view without sun (u_off) plus u_sun times
-	// the sun's share - the game scales its sun's colour the same way, so
+	// the sun's share - the game scales its sun's color the same way, so
 	// the picture is linear in it.
 	var PANO_FRAGMENT =
 		"uniform samplerCube u_cube;\n" +

@@ -15,6 +15,7 @@
 	var setHint = function () {};
 
 	var PLACEHOLDER = "CHANGE_ME";
+	var ROTATION_MAX = 1023;    // a dvar string holds 1023 characters (MAX_STRING_CHARS - 1)
 	var START_LINE = "+set dedicated 2 +set net_port 28960 +exec server.cfg";
 
 	// The form, section by section. value: what the field starts with, if not zPAM's
@@ -158,6 +159,12 @@
 		if (v === null)
 		{
 			return field.value.trim() === "" ? "is empty" : "\u201c" + field.value.trim() + "\u201d is not a number";
+		}
+		// "25,000" turns into "25.000" in the field, which the game reads as 25
+		if (lim.integer && /^\s*[+-]?\d{1,3}(\.\d{3})+\s*$/.test(field.value))
+		{
+			return "\u201c" + field.value.trim() + "\u201d reads as " + Math.trunc(v) +
+				", not " + field.value.replace(/[^\d+-]/g, "") + ": leave out the thousands separator";
 		}
 		if (lim.integer && v !== Math.round(v))
 		{
@@ -689,10 +696,17 @@
 		return isServerInfo(name) ? text.split(INFO_BAD).join("") : text;
 	}
 
+	// A // comment only reaches the next ; (the game splits at ; first), so a
+	// comment in the file must not have one: the rest would run as a command.
+	function commentText(text)
+	{
+		return text.replace(/;/g, ",");
+	}
+
 	function line(name, val, comment)
 	{
 		var text = "set " + name + " " + quote(val);
-		return comment ? pad(text, 40) + "// " + comment : text;
+		return comment ? pad(text, 40) + "// " + commentText(comment) : text;
 	}
 
 	function pad(text, width)
@@ -715,6 +729,7 @@
 		out.push("//   " + START_LINE);
 		out.push("// zPAM runs from main: leave fs_game empty. It needs zpam" + data.version.replace(".", "") +
 			".iwd and zpam_maps_v7.iwd in main.");
+		out.push("// zPAM " + data.version + " needs a CoD2x server (CoD2x 1.4.6.8 or newer, says zPAM's README).");
 
 		SECTIONS.forEach(function (section)
 		{
@@ -734,7 +749,7 @@
 				out.push("");
 				out.push("// ---------- Passwords ----------");
 				out.push(line("rcon_password", rconBox.value, "For /rcon login; keep it secret."));
-				out.push(line("g_password", passwordBox.checked ? gamePasswordBox.value : "", passwordBox.checked ? "Password to join." : "Empty: everyone can join."));
+				out.push(line("g_password", passwordBox.checked ? gamePasswordBox.value : "", passwordBox.checked ? "Password to join." : "Empty: everyone can join, and zPAM shows that the server password is not set."));
 				if (Number(value("sv_privateClients")) > 0)
 				{
 					out.push(line("sv_privatePassword", privatePasswordBox.value, "Password for the private slots."));
@@ -780,7 +795,7 @@
 		{
 			out.push("// No maps picked: add them above.");
 		}
-		return out.join("\r\n");
+		return out.map(function (l) { return l.indexOf("//") === 0 ? commentText(l) : l; }).join("\r\n");
 	}
 
 	function collectWarnings()
@@ -851,6 +866,15 @@
 		{
 			list.push("zPAM maps need zpam_maps_v7.iwd in main on the server; players get it by web download.");
 		}
+		if (rotation.length === 0)
+		{
+			list.push("No maps in the rotation: the server starts without a map until you start one (/rcon map).");
+		}
+		else if (rotationString().length > ROTATION_MAX)
+		{
+			list.push("sv_mapRotation has " + rotationString().length + " characters; the game keeps only " + ROTATION_MAX +
+				", so the maps after that are left out.");
+		}
 		if (rotation.length && rotation[0].gt !== currentGametype())
 		{
 			list.push("The rotation starts with gametype " + rotation[0].gt + ", so g_gametype " + currentGametype() + " applies only until map_rotate runs.");
@@ -914,7 +938,9 @@
 
 	function download()
 	{
-		var url = URL.createObjectURL(new Blob([output.textContent], { type: "text/plain" }));
+		// the server reads server.cfg as Windows-1252 bytes
+		var out = window.UI.configBlob(output.textContent, "windows-1252");
+		var url = URL.createObjectURL(out.blob);
 		var a = document.createElement("a");
 		a.href = url;
 		a.download = "server.cfg";
@@ -922,6 +948,10 @@
 		a.click();
 		a.remove();
 		window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+		if (out.lost > 0)
+		{
+			setHint(out.lost + " character(s) CoD2 cannot read (not in Windows-1252) were written as ?.", true);
+		}
 	}
 
 	function init()

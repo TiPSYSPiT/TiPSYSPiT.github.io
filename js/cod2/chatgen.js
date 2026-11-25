@@ -6,13 +6,18 @@
  *
  * What the game does with a bound chat line, mirrored here:
  *   - ; ends the command (the rest runs as a command of its own) and " ends the
- *     bind, so both are left out; // or /* starts a comment and cuts the line.
+ *     bind, so both are left out; a \ at the end would turn the closing quote
+ *     into \", so it goes too. // starts a comment and cuts the line; a block
+ *     comment is skipped, one left open cuts the line.
+ *   - The game splits a command into words at every character outside plain
+ *     ASCII (a signed char is below the space), so "Grüße" arrives as "Gr e".
  *   - Reliable commands turn % into . (MSG_WriteReliableCommandToBuffer).
  *   - The server joins the words with single spaces (ConcatArgs) and keeps at
  *     most 149 bytes of the message, ^X counting 2 (G_Say).
  *   - The chat line is "Name^7: ^7message" (say) or "(Allies)Name^7: ^5message"
  *     (say_team); the name has no colors of its own and shows in the team color
- *     (^8 allies, ^9 axis), dead players get "(Dead)" in front. The chat wraps a
+ *     (^8 allies, ^9 axis, none without a team), dead players get "(Dead)" in
+ *     front, spectators "(Spectator)"; without a team say_team is a say. The chat wraps a
  *     line after 90 visible characters, at the last space (CG_AddToTeamChat).
  */
 (function ()
@@ -55,21 +60,43 @@
 			notes.stripped = true;
 			text = text.replace(/[";]/g, "");
 		}
+		if (/\/\*[\s\S]*?\*\//.test(text))
+		{
+			notes.comment = true;
+			text = text.replace(/\/\*[\s\S]*?\*\//g, " ");
+		}
 		var comment = text.search(/\/\/|\/\*/);
 		if (comment !== -1)
 		{
 			notes.comment = true;
 			text = text.slice(0, comment);
 		}
+		if (/\\+\s*$/.test(text))
+		{
+			notes.backslash = true;
+			text = text.replace(/\\+\s*$/, "");
+		}
 
 		var out = "";
-		for (var i = 0; i < text.length; i++)
+		var chars = Array.from(text);   // whole characters, an emoji too
+		for (var i = 0; i < chars.length; i++)
 		{
-			var c = text.charAt(i);
+			var c = chars[i];
 			if (c === "%")
 			{
 				notes.percent = true;
 				c = ".";
+			}
+			if (c.charCodeAt(0) >= 128)
+			{
+				// Cmd_TokenizeString: a blank, so the words around it are joined by one space
+				notes.split = notes.split || [];
+				if (notes.split.indexOf(c) === -1)
+				{
+					notes.split.push(c);
+				}
+				out += " ";
+				continue;
 			}
 			if (c !== " " && !data.font.glyphs[c])
 			{
@@ -79,10 +106,6 @@
 					notes.unsupported.push(c);
 				}
 				continue;
-			}
-			if (c > "~")
-			{
-				notes.nonAscii = true;
 			}
 			out += c;
 		}
@@ -125,7 +148,8 @@
 		{
 			return key === "\"" || key === " " ? "\"" + key + "\" can not be bound this way." : null;
 		}
-		if (/^0x[0-9a-f]{2}$/i.test(key) || keyNames[key.toUpperCase()])
+		// "0x" and two hex digits, lower case as the game reads them (Key_StringToKeynum)
+		if (/^0x[0-9a-f]{2}$/.test(key) || keyNames[key.toUpperCase()])
 		{
 			return null;
 		}
@@ -183,9 +207,12 @@
 	function chatLine(mode, message)
 	{
 		var team = teamBox.value;
-		var prefix = "^" + chat.nameColor[team] + (deadBox.checked ? "(" + chat.text.dead + ")" : "");
+		var color = chat.nameColor[team] ? "^" + chat.nameColor[team] : "";
+		var prefix = team === "spectator" ? "(" + chat.text.spectator + ")" :
+			color + (deadBox.checked ? "(" + chat.text.dead + ")" : "");
 		var name = cleanName(nameBox.value) || "Player";
-		if (mode === "say_team")
+		// G_Say: say_team of a player without a team (free for all, spectator) goes out as say
+		if (mode === "say_team" && chat.nameColor[team])
 		{
 			return prefix + "(" + chat.text[team] + ")" + name + "^7: ^" + chat.teamColor + message;
 		}
@@ -207,7 +234,11 @@
 		}
 		if (notes.comment)
 		{
-			out.push("// or /* starts a comment in a command, so the message ends there.");
+			out.push("// starts a comment in a command, so the message ends there; /* */ is left out.");
+		}
+		if (notes.backslash)
+		{
+			out.push("A \\ at the end is left out: it would turn the closing quote of the bind into \\\".");
 		}
 		if (notes.percent)
 		{
@@ -221,9 +252,10 @@
 		{
 			out.push("Removed: characters the game font does not have (" + notes.unsupported.join(" ") + ").");
 		}
-		if (notes.nonAscii)
+		if (notes.split)
 		{
-			out.push("Characters outside plain ASCII are in the game font, but the console may not take them; put the line in your config instead.");
+			out.push("Characters outside plain ASCII (" + notes.split.join(" ") + ") arrive as spaces: the game splits the " +
+				"message into words there, so only plain letters, digits and signs come through.");
 		}
 		if (notes.empty)
 		{
@@ -257,7 +289,10 @@
 			row.state = { needed: needed };
 
 			var command = mode + " " + message;
-			binds.push(key !== "" && !keyIssue ? "bind " + key + " \"" + command + "\"" : command);
+			if (message !== "")
+			{
+				binds.push(key !== "" && !keyIssue ? "bind " + key + " \"" + command + "\"" : command);
+			}
 			if (message !== "")
 			{
 				lines = lines.concat(wrapChat(chatLine(mode, message)));

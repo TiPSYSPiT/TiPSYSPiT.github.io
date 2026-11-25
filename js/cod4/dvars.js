@@ -16,8 +16,9 @@ window.DvarTable({
 	protections: {
 		"Engine": { show: "cheat", label: "cheat protected", title: "Cheat flag (stock 1.7)" },
 		"CoD4x": { show: "cheat", label: "cheat protected", title: "Cheat flag (CoD4x)" },
+		"Stock cheat": { show: "info", title: "Cheat flag in stock 1.7 only, not on CoD4x" },
 		"Promod": { show: "enforced", label: "Promod enforced", title: "Promod enforced" },
-		"Read-only": { show: "info", title: "Read-only" },
+		"Read-only": { show: "info", title: "Read-only", noConfig: true },
 		"Init only": { show: "info", title: "Init only" },
 		"Script": { show: "info", title: "Script / config only" }
 	}

@@ -34,7 +34,6 @@ import glob
 import json
 import os
 import re
-import sys
 import zipfile
 
 WIN = "src/other/CoD2MP_s.c"

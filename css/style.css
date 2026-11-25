@@ -1,6 +1,6 @@
 /*
- * CoD4 Config Checker
- * Minimal two-tone theme. Severity colours are used as accents only,
+ * cod-tools: CoD4 and CoD2 tools.
+ * Minimal two-tone theme. Severity colors are used as accents only,
  * so long config lines stay readable inside a result row.
  */
 
@@ -28,6 +28,7 @@
 	/* Row tints for the highlight layer behind the textarea. */
 	--red-line: rgba(196, 50, 44, 0.11);
 	--orange-line: rgba(168, 106, 6, 0.13);
+	--review-line: rgba(111, 111, 106, 0.12);
 
 	/* The page width, shared by the content and the footer rule above it: up
 	   to 1800px, so a wide screen is used; the tab column, when the tabs stand
@@ -47,6 +48,12 @@
 
 	--sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 	--mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+}
+
+/* hidden always hides, also where a class sets display. */
+[hidden]
+{
+	display: none !important;
 }
 
 @media (prefers-color-scheme: dark)
@@ -74,6 +81,7 @@
 
 		--red-line: rgba(242, 128, 124, 0.16);
 		--orange-line: rgba(224, 172, 74, 0.16);
+		--review-line: rgba(151, 151, 143, 0.16);
 	}
 }
 
@@ -170,11 +178,6 @@ a:hover
 	width: 34px;
 	height: 34px;
 	color: var(--text);
-}
-
-.brand[hidden]
-{
-	display: none;
 }
 
 .header h1
@@ -300,11 +303,6 @@ a:hover
 .game-tabs
 {
 	display: contents;
-}
-
-.tabs[hidden]
-{
-	display: none;
 }
 
 /* ---------- tabs ---------- */
@@ -446,7 +444,7 @@ a:hover
 	visibility: hidden;
 }
 
-/* ---------- killfeed colours ---------- */
+/* ---------- killfeed colors ---------- */
 
 .kf-rows
 {
@@ -627,8 +625,8 @@ a:hover
 }
 
 /* Killfeed preview. The backdrop imitates an out of focus map -- muted olive
-   greys -- rather than a flat dark panel, because that is what the names sit
-   over in game and it is the honest test of whether a colour stays readable.
+   grays -- rather than a flat dark panel, because that is what the names sit
+   over in game and it is the honest test of whether a color stays readable.
    It stays the same in both themes for the same reason. */
 .kf-feed
 {
@@ -689,7 +687,7 @@ a:hover
 	visibility: hidden;
 }
 
-/* The two killfeed window options, laid out like the colour rows above. */
+/* The two killfeed window options, laid out like the color rows above. */
 .kf-opt
 {
 	display: flex;
@@ -1065,11 +1063,6 @@ a:hover
 	font-size: 12px;
 }
 
-.mm-status[hidden]
-{
-	display: none;
-}
-
 .mm-note
 {
 	margin: 0;
@@ -1406,11 +1399,6 @@ a:hover
 	margin-inline: auto;
 }
 
-.ft-stage[hidden]
-{
-	display: none;
-}
-
 .ft-stage.is-split
 {
 	cursor: ew-resize;
@@ -1437,11 +1425,6 @@ a:hover
 	pointer-events: none;
 }
 
-.ft-labels[hidden]
-{
-	display: none;
-}
-
 .ft-label
 {
 	padding: 2px 8px;
@@ -1461,11 +1444,6 @@ a:hover
 	margin-left: -1px;
 	background-color: rgba(255, 255, 255, 0.9);
 	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
-}
-
-.ft-split[hidden]
-{
-	display: none;
 }
 
 .ft-split:focus-visible
@@ -1524,11 +1502,6 @@ a:hover
 	gap: 6px;
 	padding: 6px;
 	background-color: #161616;
-}
-
-.ft-grid[hidden]
-{
-	display: none;
 }
 
 .ft-tile
@@ -1753,11 +1726,6 @@ a:hover
 .ft-live
 {
 	margin-top: -2px;
-}
-
-.ft-live[hidden]
-{
-	display: none;
 }
 
 /* R, G and B of a tint: on a line of their own under the label and swatch. */
@@ -2087,11 +2055,6 @@ a:hover
 	margin-top: 12px;
 }
 
-.ft-warn[hidden]
-{
-	display: none;
-}
-
 .ft-warn-line
 {
 	margin: 0;
@@ -2170,8 +2133,9 @@ a:hover
 .ft-permap-row
 {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 10px;
+	gap: 6px 12px;
 	font-size: 13px;
 }
 
@@ -2189,11 +2153,6 @@ a:hover
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 6px 14px;
-}
-
-.ft-keys[hidden]
-{
-	display: none;
 }
 
 .ft-key
@@ -2221,11 +2180,6 @@ a:hover
 	flex-direction: column;
 	gap: 10px;
 	padding: 12px 16px 4px;
-}
-
-.ft-permap-body .ft-warn-line[hidden]
-{
-	display: none;
 }
 
 .ft-key .ft-key-name
@@ -2285,11 +2239,6 @@ a:hover
 	margin-top: 4px;
 }
 
-#ft-toggles-output[hidden]
-{
-	display: none;
-}
-
 .ft-copyall
 {
 	display: flex;
@@ -2324,11 +2273,6 @@ a:hover
 	line-height: 1.45;
 }
 
-.ft-off-hint[hidden]
-{
-	display: none;
-}
-
 /* The monitor note under the preview: an info line, like the others. */
 .ft-monitor
 {
@@ -2341,12 +2285,6 @@ a:hover
 {
 	flex: 0 0 auto;
 	margin-top: 1px;
-}
-
-.ft-permap-row
-{
-	flex-wrap: wrap;
-	gap: 6px 12px;
 }
 
 .ft-permap-state
@@ -2497,7 +2435,7 @@ a:hover
 	background: var(--border);
 }
 
-/* ---------- colour presets ---------- */
+/* ---------- color presets ---------- */
 
 .sb-presets
 {
@@ -2566,7 +2504,7 @@ a:hover
 	font-weight: 600;
 }
 
-/* The label has a fixed width, so the five colours line up in columns from
+/* The label has a fixed width, so the five colors line up in columns from
    one preset row to the next. */
 .sb-part
 {
@@ -2822,16 +2760,6 @@ a:hover
 	color: var(--text);
 }
 
-/* .rc-item and .rc-cell set display, so the filter's hidden needs saying. */
-.r2-group[hidden],
-.r2-block[hidden],
-.r2-group .rc-item[hidden],
-.r2-group .rc-cell[hidden],
-.r2-group .rc-tokens [hidden]
-{
-	display: none;
-}
-
 /* ---------- CoD2 name generator ---------- */
 
 .n2-edit
@@ -2959,11 +2887,6 @@ a:hover
 	border-radius: var(--radius-sm);
 	background-color: var(--orange-tint);
 	font-size: 13px;
-}
-
-.n2-warnings[hidden]
-{
-	display: none;
 }
 
 .n2-warnings li + li
@@ -3314,12 +3237,6 @@ a:hover
 	border-bottom: 0;
 }
 
-.s2-section[hidden],
-.s2-section .kf-opt[hidden]
-{
-	display: none;
-}
-
 .s2-opt
 {
 	padding-inline: 0;
@@ -3353,11 +3270,6 @@ a:hover
 .s2-pam-tag
 {
 	margin-top: 0;
-}
-
-.s2-pam-tag[hidden]
-{
-	display: none;
 }
 
 .s2-pam,
@@ -3586,11 +3498,6 @@ a:hover
 	background-color: var(--surface);
 }
 
-.m2-card[hidden]
-{
-	display: none;
-}
-
 .m2-open
 {
 	display: block;
@@ -3789,12 +3696,6 @@ a:hover
 	font: 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 	user-select: none;
 	-webkit-user-select: none;
-}
-
-.t2-board[hidden],
-.t2-board [hidden]
-{
-	display: none !important;
 }
 
 /* While the board is open the page does not scroll, so no reserved scrollbar track. */
@@ -5192,7 +5093,7 @@ html.t2-open
 	display: flex;
 }
 
-/* A textarea cannot colour individual lines, so flagged rows are painted on a
+/* A textarea cannot color individual lines, so flagged rows are painted on a
    layer underneath it. Its text is transparent and only exists to give the
    rows the width of the longest config line. Every metric here must stay in
    sync with the textarea below or the rows drift out of alignment. */
@@ -5234,6 +5135,12 @@ html.t2-open
 .highlights-inner .hl-orange
 {
 	background-color: var(--orange-line);
+}
+
+/* A banned word in a name or in chat text: worth a look, not a violation. */
+.highlights-inner .hl-review
+{
+	background-color: var(--review-line);
 }
 
 textarea
@@ -5325,11 +5232,6 @@ textarea:focus-visible
 	background-color: var(--field);
 }
 
-.btn[hidden]
-{
-	display: none;
-}
-
 .btn-primary
 {
 	border-color: transparent;
@@ -5362,11 +5264,6 @@ textarea:focus-visible
 	gap: 8px;
 }
 
-#violations[hidden]
-{
-	display: none;
-}
-
 #violations li
 {
 	padding: 12px 14px;
@@ -5387,6 +5284,11 @@ textarea:focus-visible
 {
 	border-left-color: var(--orange);
 	background-color: var(--orange-tint);
+}
+
+#violations li.review
+{
+	border-left-color: var(--muted);
 }
 
 #violations li.green
@@ -5532,11 +5434,6 @@ pre
 {
 	height: 1px;
 	margin-top: -1px;
-}
-
-.d2-row[hidden]
-{
-	display: none;
 }
 
 .d2-sort
@@ -5796,11 +5693,6 @@ pre
 	line-height: 1.5;
 }
 
-.dv-pop[hidden]
-{
-	display: none;
-}
-
 .dv-pop p
 {
 	margin: 0;
@@ -5871,7 +5763,6 @@ pre
 		border-bottom: 1px solid var(--border);
 	}
 
-	.d2-table tr.d2-row[hidden],
 	.d2-table td.d2-blank
 	{
 		display: none;
@@ -6018,7 +5909,7 @@ pre
 	}
 
 	/* The killfeed option fields share .kf-value but hold short numbers, so
-	   they stay beside their label instead of taking the colour rows' layout. */
+	   they stay beside their label instead of taking the color rows' layout. */
 	.kf-num
 	{
 		order: 0;
@@ -6037,11 +5928,6 @@ pre
 
 /* ---------- FAQ ---------- */
 
-.fq-group[hidden]
-{
-	display: none;
-}
-
 .fq-item
 {
 	padding: 14px 0;
@@ -6052,11 +5938,6 @@ pre
 {
 	padding-top: 4px;
 	border-top: 0;
-}
-
-.fq-item[hidden]
-{
-	display: none;
 }
 
 .fq-q

@@ -226,8 +226,8 @@ def main():
         if (game / "usermaps" / map_id).is_dir():
             folders.append(game / "usermaps" / map_id)
         index = IwdIndex(folders) if len(folders) > 1 else main_index
-        img = load_image(index, info["material"], iwi_surfaces, decode_surface)
-        info["texture"] = [img.width, img.height]
+        material = info.pop("material")   # only needed here, not by the page
+        img = load_image(index, material, iwi_surfaces, decode_surface)
         if max(img.size) > args.size:
             scale = args.size / max(img.size)
             img = img.resize((round(img.width * scale), round(img.height * scale)), resample=3)
@@ -237,7 +237,7 @@ def main():
             info["imageFrom"] = written[url]
         else:
             written[url] = map_id
-            write_js(out / (map_id + ".js"), "Minimap texture of %s (%s)." % (map_id, info["material"]),
+            write_js(out / (map_id + ".js"), "Minimap texture of %s (%s)." % (map_id, material),
                      "window.MINIMAP_IMAGES = window.MINIMAP_IMAGES || {};\n"
                      "window.MINIMAP_IMAGES[%s] = \"%s\";\n" % (json.dumps(map_id), url))
         maps.append(info)

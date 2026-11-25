@@ -38,8 +38,26 @@ MAC = "src/other/Call_of_Duty_2_Multiplayer_MAC_1.3.c"
 MAC_LABEL = "Call_of_Duty_2_Multiplayer_MAC_1.3.c"
 IMAGE_BASE = 0x400000
 
-# Debug builds of CoD2x only (#ifdef DEBUG), not in a release.
-COD2X_DEBUG_ONLY = { "ws", "dvarTestLimit" }
+# A CoD2x line inside "#if DEBUG" / "#ifdef DEBUG" is only in debug builds, not in a release.
+DEBUG_IF = re.compile(r"^\s*#\s*(?:if\s+(?:defined\s*\(\s*DEBUG\s*\)|DEBUG)|ifdef\s+DEBUG)\b")
+NOT_DEBUG_IF = re.compile(r"^\s*#\s*(?:if\s+(?:!\s*defined\s*\(\s*DEBUG\s*\)|!\s*DEBUG)|ifndef\s+DEBUG)\b")
+
+
+def release_lines(lines):
+	"""Per line: True when a release build has it (not inside a DEBUG-only block)."""
+	stack = []      # per open #if: "debug", "release" or "other"
+	out = []
+	for line in lines:
+		directive = re.match(r"^\s*#\s*(\w+)", line)
+		word = directive.group(1) if directive else ""
+		if word in ("if", "ifdef", "ifndef"):
+			stack.append("debug" if DEBUG_IF.match(line) else "release" if NOT_DEBUG_IF.match(line) else "other")
+		elif word in ("else", "elif") and stack:
+			stack[-1] = {"debug": "release", "release": "debug"}.get(stack[-1], "other")
+		elif word == "endif" and stack:
+			stack.pop()
+		out.append("debug" not in stack)
+	return out
 
 
 def lines_of(path):
@@ -136,9 +154,11 @@ def main():
 		rel = os.path.relpath(path, args.cod2x).replace(os.sep, "/")
 		if "/other/" in rel:
 			continue
-		for i, line in enumerate(lines_of(path)):
+		lines = lines_of(path)
+		in_release = release_lines(lines)
+		for i, line in enumerate(lines):
 			m = re.search(r'^\s*Cmd_AddCommand\("([^"]+)"', line)
-			if m and m.group(1) not in COD2X_DEBUG_ONLY:
+			if m and in_release[i]:
 				add(m.group(1), "cod2x", "cod2x/%s:%d" % (rel, i + 1))
 
 	# How the engine sets a dvar, for the checks (proofs only).

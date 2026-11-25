@@ -1,8 +1,9 @@
 /*
  * CoD2 maps: the 15 stock multiplayer maps as cards, with a detail view. The
  * data is window.COD2_MAPS (js/cod2/maps-data.js, built with its images in
- * assets/cod2/maps/ by tools/build-cod2-maps.py); the name of Search and
- * Destroy comes from window.COD2_RCON.
+ * assets/cod2/maps/ by tools/build-cod2-maps.py). The tactics board
+ * (js/cod2/tactics.js and the data it draws with) loads with the first click
+ * on Tactics, not with the tab.
  */
 (function ()
 {
@@ -12,9 +13,11 @@
 
 	var IMAGES = "assets/cod2/maps/";
 	var NATIONS = { american: "American", british: "British", russian: "Russian", german: "German" };
+	var TACTICS_SCRIPTS = ["js/cod2/name-data.js", "js/cod2/grenades-data.js", "js/cod2/tactics-data.js",
+		"js/cod2/tactics.js"];
 
 	var maps = [];
-	var sdName = "Search and Destroy";
+	var sdName = "Search and Destroy";     // the game's name of sd (MPUI_SEARCH_AND_DESTROY)
 	var grid = null;
 	var searchBox = null;
 	var countBox = null;
@@ -115,6 +118,7 @@
 			text.appendChild(el("code", "rc-code", c[0]));
 			text.appendChild(el("p", "rc-desc", c[1]));
 			row.appendChild(text);
+			row.appendChild(window.COD2_UI.commandButton(c[0]));
 			commands.appendChild(row);
 		});
 		info.appendChild(commands);
@@ -176,15 +180,36 @@
 				}
 			});
 			// The tactics board draws on the image shown here.
-			if (map.board && window.COD2_TACTICS)
+			if (map.board && window.Loader)
 			{
 				var tactics = el("button", "btn btn-sm btn-primary m2-tactics", "Tactics");
 				tactics.type = "button";
 				tactics.title = "Draw a tactic on this image (not saved)";
 				tactics.addEventListener("click", function ()
 				{
-					closeDetail();
-					window.COD2_TACTICS.open(map, shown, showDetail);
+					if (window.COD2_TACTICS)
+					{
+						closeDetail();
+						window.COD2_TACTICS.open(map, shown, showDetail);
+						return;
+					}
+					tactics.disabled = true;
+					tactics.textContent = "Loading…";
+					window.Loader.load(TACTICS_SCRIPTS, function (ok)
+					{
+						tactics.disabled = false;
+						tactics.textContent = "Tactics";
+						// still the map the detail shows, and the detail still open
+						if (ok && window.COD2_TACTICS && dialog.open && tactics.isConnected)
+						{
+							closeDetail();
+							window.COD2_TACTICS.open(map, shown, showDetail);
+						}
+						else if (!ok)
+						{
+							tactics.textContent = "Tactics (could not load)";
+						}
+					});
 				});
 				switcher.appendChild(tactics);
 			}
@@ -243,13 +268,6 @@
 			return;
 		}
 		maps = window.COD2_MAPS;
-		(window.COD2_RCON ? window.COD2_RCON.gametypes : []).forEach(function (g)
-		{
-			if (g.id === "sd")
-			{
-				sdName = g.name;
-			}
-		});
 		searchBox = document.getElementById("m2-search");
 		countBox = document.getElementById("m2-count");
 		emptyBox = document.getElementById("m2-empty");
@@ -265,6 +283,8 @@
 			}
 		});
 		dialog.querySelector(".m2-close").addEventListener("click", closeDetail);
+		// the Copy buttons of the map's commands
+		window.COD2_UI.delegateCopy(dialog, null);
 		searchBox.addEventListener("input", applyFilter);
 		searchBox.addEventListener("search", applyFilter);
 		applyFilter();

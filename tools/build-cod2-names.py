@@ -314,13 +314,21 @@ def chat(cod2, cod2x, mac_lines):
 
 
 def key_names(cod2):
-	"""The key names bind takes besides single characters: the engine's table, TAB ... COMMAND."""
+	"""The key names bind takes besides single characters: the engine's table, TAB ... COMMAND,
+	and before COMMAND the international keys, named by their number ("181" ... "252")."""
 	data = open(os.path.join(cod2, "CoD2MP_s.exe"), "rb").read()
 	start = data.find(b"\0COMMAND\0")
 	end = data.find(b"\0TAB\0", start)
 	if start < 0 or end < 0 or end - start > 2000:
 		raise SystemExit("key name table not found in CoD2MP_s.exe")
-	names = [s.decode() for s in data[start + 1:end + 4].split(b"\0") if s and not s.isdigit()]
+	# step back over the numbered names right before COMMAND (null-separated digits)
+	while True:
+		prev = data.rfind(b"\0", 0, start)
+		word = data[prev + 1:start]
+		if prev < 0 or not word.isdigit():
+			break
+		start = prev
+	names = [s.decode() for s in data[start + 1:end + 4].split(b"\0") if s]
 	if "MOUSE1" not in names or "F12" not in names:
 		raise SystemExit("key name table looks wrong: %s" % names[:10])
 	return { "names": names, "proof": "CoD2MP_s.exe@0x%x" % (start + 1) }

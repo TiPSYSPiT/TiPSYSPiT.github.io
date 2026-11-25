@@ -1,12 +1,12 @@
 /*
- * Killfeed colours: pick a colour per DVAR, or paste the values you already
- * have in your config to see what colour they are.
+ * Killfeed colors: pick a color per DVAR, or paste the values you already
+ * have in your config to see what color they are.
  *
- * Only the two team colour DVARs are handled here, because those are the ones
+ * Only the two team color DVARs are handled here, because those are the ones
  * that decide how the names in the killfeed are tinted.
  *
- * The exact numbers a row holds live in its data-rgba attribute. The colour
- * swatch is only a preview: reading the colour back out of it would round
+ * The exact numbers a row holds live in its data-rgba attribute. The color
+ * swatch is only a preview: reading the color back out of it would round
  * every channel to 8 bit and quietly turn a pasted 0.5 into 0.502.
  */
 (function ()
@@ -74,7 +74,7 @@
 	};
 
 	// Sample kills for the preview, enough for the highest line count. Each kill
-	// is scored by one team against the other, so both colours show up in both
+	// is scored by one team against the other, so both colors show up in both
 	// positions. A fall or a suicide has no attacker, as in the game.
 	var PREVIEW_ROWS = [
 		{ attacker: "alpha", victim: "bravo", team: 0, weapon: "ak47_mp", headshot: true },
@@ -247,7 +247,7 @@
 		var color = document.createElement("input");
 		color.type = "color";
 		color.className = "kf-color";
-		color.setAttribute("aria-label", "Colour");
+		color.setAttribute("aria-label", "Color");
 
 		var name = document.createElement("input");
 		name.type = "text";
@@ -276,8 +276,8 @@
 		hex.placeholder = "#ffffff";
 		hex.spellcheck = false;
 		hex.autocomplete = "off";
-		hex.title = "Hex colour, e.g. #9e81b6";
-		hex.setAttribute("aria-label", "Hex colour");
+		hex.title = "Hex color, e.g. #9e81b6";
+		hex.setAttribute("aria-label", "Hex color");
 
 		row.appendChild(color);
 		row.appendChild(name);
@@ -337,7 +337,7 @@
 	}
 
 	// bind W "+forward; g_TeamColor_Allies 0.498 0.655 1 1; ..."
-	// Re-applies the colours on every key press, so a server that resets them
+	// Re-applies the colors on every key press, so a server that resets them
 	// does not keep them reset. Clearing the key or the action drops the line.
 	function buildBindLine(entries)
 	{
@@ -453,6 +453,18 @@
 	}
 
 	// textContent, never innerHTML: the bind key and action are free text.
+	// The console takes 255 characters (cl_keys.cpp); a longer bind works from a config only.
+	function consoleNote(note, line)
+	{
+		if (note === null)
+		{
+			return;
+		}
+		note.hidden = line.length <= 255;
+		note.textContent = note.hidden ? "" : "This bind has " + line.length +
+			" characters, more than the console's 255: put it into your config instead of the console.";
+	}
+
 	function fill(box, text, placeholder)
 	{
 		if (box === null)
@@ -471,6 +483,7 @@
 		var problem = keyField === null || actionField === null ? null : bindProblem();
 		fill(bindBox, bind === null ? "" : bind,
 			problem || "Enter a bind key and action to generate this line.");
+		consoleNote(document.getElementById("kf-bind-note"), bind === null ? "" : bind);
 		fill(cmdsBox, buildCommands(), "");
 		renderPreview();
 	}
@@ -643,7 +656,7 @@
 		renderPreview();
 	}
 
-	// The attacker takes their team's colour and the victim the other one; with
+	// The attacker takes their team's color and the victim the other one; with
 	// no attacker, the victim keeps their own.
 	function renderPreview()
 	{
@@ -658,7 +671,10 @@
 			return;
 		}
 
-		var colours = [cssColor(readRgba(rows[0])), cssColor(readRgba(rows[1]))];
+		// The names use ^8 / ^9, for which the game takes the color but always
+		// alpha 1 (kisak cl_cgame_mp.cpp:1318-1324), as the scoreboard preview does.
+		var opaque = function (rgba) { return [rgba[0], rgba[1], rgba[2], 1]; };
+		var colors = [cssColor(opaque(readRgba(rows[0]))), cssColor(opaque(readRgba(rows[1])))];
 		var lines = feedBox.querySelectorAll(".kf-line");
 
 		for (var i = 0; i < lines.length; i++)
@@ -668,7 +684,7 @@
 			for (var n = 0; n < nicks.length; n++)
 			{
 				var role = nicks[n].getAttribute("data-role");
-				nicks[n].style.color = colours[role === "victim" ? 1 - team : team];
+				nicks[n].style.color = colors[role === "victim" ? 1 - team : team];
 			}
 		}
 	}
@@ -691,7 +707,7 @@
 			var parsed = parseRgba(field.value);
 			if (parsed === null)
 			{
-				// Keep the last good colour so the swatch never flickers mid-typing.
+				// Keep the last good color so the swatch never flickers mid-typing.
 				field.classList.add("is-invalid");
 			}
 			else
@@ -813,7 +829,7 @@
 				resetOptions();
 				buildPreview();
 				renderOutput();
-				setHint("Reset to the default DVARs.");
+				setHint("Reset to the tab's starting colors and options.");
 			});
 		}
 

@@ -28,8 +28,7 @@
  * fractions of the image width. The images come from js/cod2/maps/<map>.js as
  * data URLs, so the canvas stays exportable on file:// too.
  *
- * window.COD2_TACTICS.open(map, view, onClose); state(): a copy of both
- * layers, for checks; _test: helpers for the browser tests.
+ * window.COD2_TACTICS.open(map, view, onClose).
  */
 window.COD2_TACTICS = (function ()
 {
@@ -75,7 +74,6 @@ window.COD2_TACTICS = (function ()
 		eyeOff: '<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><path d="M3 17L17 3"/>',
 		undo: '<path d="M7 5L3 9l4 4M3 9h9a5 5 0 010 10H9"/>',
 		redo: '<path d="M13 5l4 4-4 4M17 9H8a5 5 0 000 10h3"/>',
-		clear: '<path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/>',
 		play: '<path d="M6 4l10 6-10 6z" fill="currentColor"/>',
 		pause: '<path d="M6 4v12M14 4v12" stroke-width="3"/>',
 		plus: '<path d="M10 4v12M4 10h12"/>',
@@ -95,9 +93,7 @@ window.COD2_TACTICS = (function ()
 		trash: '<path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/>',
 		dashed: '<path d="M3 10h3M8.5 10h3M14 10h3"/>',
 		thin: '<path d="M3 10h14" stroke-width="1"/>',
-		thick: '<path d="M3 10h14" stroke-width="4"/>',
-		swap: '<path d="M4 7h12l-3-3M16 13H4l3 3"/>',
-		zoom: '<circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/>'
+		thick: '<path d="M3 10h14" stroke-width="4"/>'
 	};
 	var PLAYER_ACTIONS = [
 		{ id: "route", label: "Route", icon: TOOLS[1].icon },
@@ -127,7 +123,7 @@ window.COD2_TACTICS = (function ()
 	var icons = {};             // grenade icon name -> Image
 	var coachShown = false;     // the first-open hints, once per page load
 
-	var zoom = { z: 1, cu: 0.5, cv: 0.5 };   // zoom and the map point at the stage's centre
+	var zoom = { z: 1, cu: 0.5, cv: 0.5 };   // zoom and the map point at the stage's center
 	var stageW = 0;
 	var stageH = 0;
 	var fixedCache = null;
@@ -1404,7 +1400,7 @@ window.COD2_TACTICS = (function ()
 		var list = objects();
 		if (draft)
 		{
-			drawObject(ctx, draft, S, active, list.concat(draft.type === "player" ? [] : []));
+			drawObject(ctx, draft, S, active, list);
 		}
 		if (selected && list.indexOf(selected) !== -1 && !(drag && drag.kind === "move"))
 		{
@@ -1574,6 +1570,8 @@ window.COD2_TACTICS = (function ()
 		if (event.pointerType === "touch")
 		{
 			touches[event.pointerId] = stagePoint(event);
+			// captured, so the lift reaches the board even off it (the second finger too)
+			board.overlay.setPointerCapture(event.pointerId);
 			if (Object.keys(touches).length === 2)
 			{
 				startGesture();
@@ -2100,6 +2098,18 @@ window.COD2_TACTICS = (function ()
 
 	// A new phase after the current one: the players stay where they are (copy:
 	// everything is copied).
+	// A name no phase of the side has yet: "Phase 3", else "Phase 3 (2)", ...
+	function freeName(l, wanted)
+	{
+		var taken = function (n) { return l.phases.some(function (p) { return p.name === n; }); };
+		var name = wanted;
+		for (var i = 2; taken(name); i++)
+		{
+			name = wanted + " (" + i + ")";
+		}
+		return name;
+	}
+
 	function addPhase(side, copy)
 	{
 		setActive(side);
@@ -2109,7 +2119,7 @@ window.COD2_TACTICS = (function ()
 		var keep = copy ? base : base.filter(function (o) { return o.type === "player"; });
 		var clone = JSON.parse(JSON.stringify(keep));
 		clone.forEach(function (o) { o.id = nextId++; });
-		l.phases.splice(l.current + 1, 0, { name: copy ? phase(side).name + " (copy)" : "Phase " + (l.phases.length + 1), objects: clone });
+		l.phases.splice(l.current + 1, 0, { name: freeName(l, copy ? phase(side).name + " (copy)" : "Phase " + (l.phases.length + 1)), objects: clone });
 		l.current++;
 		selected = null;
 		refresh();
@@ -2966,12 +2976,18 @@ window.COD2_TACTICS = (function ()
 				clip.style.transform = "translateX(" + (e.clientX - start) + "px)";
 			}
 		};
-		var up = function (e)
+		// A canceled pointer (the browser took the touch over) only ends the drag.
+		var end = function ()
 		{
 			document.removeEventListener("pointermove", move);
 			document.removeEventListener("pointerup", up);
+			document.removeEventListener("pointercancel", end);
 			clip.style.transform = "";
 			clip.classList.remove("is-dragging");
+		};
+		var up = function (e)
+		{
+			end();
 			setActive(side);
 			if (!moved)
 			{
@@ -2991,7 +3007,7 @@ window.COD2_TACTICS = (function ()
 				return;
 			}
 			lastClip = null;
-			// The new place: before the first clip whose centre is right of the drop.
+			// The new place: before the first clip whose center is right of the drop.
 			var to = centers.length - 1;
 			for (var i = 0; i < centers.length; i++)
 			{
@@ -3006,6 +3022,7 @@ window.COD2_TACTICS = (function ()
 		};
 		document.addEventListener("pointermove", move);
 		document.addEventListener("pointerup", up);
+		document.addEventListener("pointercancel", end);
 	}
 
 	function startRename(side, index)
@@ -3345,18 +3362,27 @@ window.COD2_TACTICS = (function ()
 		return exportImage(function (side) { return layers[side].current; }, exportName(currentStep()));
 	}
 
+	var exportTimers = [];      // the steps of "Every step as PNG" still to come; close() cancels them
+
 	function exportAll()
 	{
+		cancelExports();
 		for (var step = 0; step < stepCount(); step++)
 		{
 			(function (n)
 			{
-				window.setTimeout(function ()
+				exportTimers.push(window.setTimeout(function ()
 				{
 					exportImage(function (side) { return Math.min(n, layers[side].phases.length - 1); }, exportName(n));
-				}, n * 400);
+				}, n * 400));
 			})(step);
 		}
+	}
+
+	function cancelExports()
+	{
+		exportTimers.forEach(function (t) { window.clearTimeout(t); });
+		exportTimers = [];
 	}
 
 	/* ---------- layout ---------- */
@@ -3478,7 +3504,11 @@ window.COD2_TACTICS = (function ()
 			}
 			return;
 		}
-		if (k === "Tab")
+		// Tab switches the side while no button has the focus (the map, the
+		// page); on a button it moves the focus on, as anywhere else, and
+		// Shift+Tab always does.
+		var onControl = event.target.closest && event.target.closest("button, a[href], input, select, textarea, [tabindex]");
+		if (k === "Tab" && !onControl && !event.shiftKey)
 		{
 			event.preventDefault();
 			setActive(active === "allies" ? "axis" : "allies");
@@ -3737,7 +3767,7 @@ window.COD2_TACTICS = (function ()
 		keys.setAttribute("role", "dialog");
 		keys.setAttribute("aria-label", "Keyboard shortcuts");
 		var keyRows = [["1 – 9", "Tools: move, route, smoke, frag, look, pen, text, laser, eraser"], ["Shift + 1 – 5", "Player 1 – 5 at the pointer"],
-			["Tab", "Switch Allies / Axis"], ["Right-click / long-press", "Tools at the pointer; on a player: its actions"],
+			["Tab", "Switch Allies / Axis (on a button, Tab moves on to the next)"], ["Right-click / long-press", "Tools at the pointer; on a player: its actions"],
 			["← →", "Phase of the active side (in Present: the step)"], ["Space", "Play / stop (hold and drag: pan)"],
 			["Ctrl+Z / Ctrl+Y", "Undo / redo on the active side"], ["Delete", "Delete the selected object"],
 			["Alt while dragging", "No snapping to spawns and sites"], ["Wheel / pinch, 0", "Zoom, reset zoom"], ["+ / -", "Zoom in / out"],
@@ -3883,18 +3913,50 @@ window.COD2_TACTICS = (function ()
 		}
 	}
 
+	// The map's image script loads once; a load that ends after the board was
+	// closed or switched to another map is ignored (its token is old), and the
+	// script element goes again once it has run.
+	var loadToken = 0;
+	var waiting = null;         // { token, id, callback } of the latest request
+	var inFlight = {};          // map id -> true while its script loads
+
 	function loadImages(callback)
 	{
 		var store = window.COD2_MAP_IMAGES || {};
-		if (store[map.id])
+		var id = map.id;
+		var name = map.name;
+		waiting = { token: ++loadToken, id: id, callback: callback };
+		if (store[id])
 		{
-			callback(store[map.id]);
+			callback(store[id]);
 			return;
 		}
+		if (inFlight[id])
+		{
+			return;
+		}
+		inFlight[id] = true;
 		var script = document.createElement("script");
 		script.src = map.board;
-		script.onload = function () { callback((window.COD2_MAP_IMAGES || {})[map.id]); };
-		script.onerror = function () { board.title.textContent = map.name + " – the map image could not be loaded"; };
+		script.onload = function ()
+		{
+			delete inFlight[id];
+			script.remove();
+			var imgs = (window.COD2_MAP_IMAGES || {})[id];
+			if (waiting && waiting.token === loadToken && waiting.id === id && imgs)
+			{
+				waiting.callback(imgs);
+			}
+		};
+		script.onerror = function ()
+		{
+			delete inFlight[id];
+			script.remove();
+			if (waiting && waiting.token === loadToken && waiting.id === id)
+			{
+				board.title.textContent = name + " – the map image could not be loaded";
+			}
+		};
 		document.head.appendChild(script);
 	}
 
@@ -3937,6 +3999,8 @@ window.COD2_TACTICS = (function ()
 
 	function close()
 	{
+		loadToken++;
+		cancelExports();
 		stopPlay();
 		closeTextInput(false);
 		closeConfirm(false);
@@ -3959,6 +4023,12 @@ window.COD2_TACTICS = (function ()
 			fixedCache.height = 0;
 			fixedCache = null;
 		}
+		// the stage's three canvases too (layout() sizes them again on the next open)
+		[board.base, board.main, board.overlay].forEach(function (c)
+		{
+			c.width = 0;
+			c.height = 0;
+		});
 		if (window.COD2_MAP_IMAGES && map)
 		{
 			delete window.COD2_MAP_IMAGES[map.id];
@@ -3969,39 +4039,7 @@ window.COD2_TACTICS = (function ()
 		}
 	}
 
-	function state()
-	{
-		var out = { active: active, tool: tool, present: present, zoom: Math.round(zoom.z * 100) / 100, layers: {} };
-		SIDES.forEach(function (s)
-		{
-			var l = layers[s];
-			out.layers[s] = JSON.parse(JSON.stringify({ phases: l.phases, current: l.current, visible: l.visible,
-				undo: l.history.length, redo: l.future.length }));
-		});
-		return out;
-	}
-
 	return {
-		open: open,
-		state: state,
-		// For the browser tests: client coordinates of a map point, and of a player.
-		_test: {
-			toClient: function (u, v)
-			{
-				var r = board.overlay.getBoundingClientRect();
-				var p = toScreen([u, v]);
-				return [r.left + p[0], r.top + p[1]];
-			},
-			player: function (side, n)
-			{
-				var pl = playerIn(objects(side), n);
-				return pl ? pl.p.slice() : null;
-			},
-			site: function (label)
-			{
-				var s = sd.sites.filter(function (x) { return x.label === label; })[0];
-				return toUV(s.origin[0], s.origin[1]);
-			}
-		}
+		open: open
 	};
 })();

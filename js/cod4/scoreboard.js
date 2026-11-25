@@ -1,13 +1,13 @@
 /*
  * Scoreboard generator.
  *
- * The preview follows cg_scoreboard_mp.cpp: the board is centred with
+ * The preview follows cg_scoreboard_mp.cpp: the board is centered with
  * (screen - cg_scoreboardWidth) / 2 and (480 - cg_scoreboardHeight) / 2, the
  * usable list is cg_scoreboardWidth - 18 wide, and the columns are fixed
- * fractions of that. Rows are the team colour at half the fade alpha, which is
+ * fractions of that. Rows are the team color at half the fade alpha, which is
  * why the alpha you type into g_ScoresColor_* never shows up.
  *
- * ^0 to ^7 come from g_color_table, ^8 is your own team colour and ^9 the
+ * ^0 to ^7 come from g_color_table, ^8 is your own team color and ^9 the
  * enemy one, both taken from g_TeamColor_*, not from g_ScoresColor_*.
  */
 (function ()
@@ -70,7 +70,7 @@
 
 	var MY_TEAM = "allies";   // the team the preview puts you on
 
-	// Ready-made colour sets. Each one writes the dvars listed in PRESET_PARTS.
+	// Ready-made color sets. Each one writes the dvars listed in PRESET_PARTS.
 	var PRESETS = [
 		{ name: "TiPSY's",
 			allies: "0.847 0.992 0.576 1", alliesTitle: "0.847 0.992 0.576 1",
@@ -84,11 +84,11 @@
 			allies: "0.383 0.793 1 1", alliesTitle: "0.383 0.793 1 1",
 			axis: "0.602 1 0 1", axisTitle: "0.602 1 0 1",
 			mine: "0 0 0 1" },
-		{ name: "Pink and grey",
+		{ name: "Pink and gray",
 			allies: "1 0 0.703 1", alliesTitle: "1 0 0.703 1",
 			axis: "0.473 0.473 0.473 1", axisTitle: "0.473 0.473 0.473 1",
 			mine: "0 0 0 1" },
-		{ name: "Green and grey",
+		{ name: "Green and gray",
 			allies: "0.496 0.781 0.332 1", alliesTitle: "0.496 0.781 0.332 1",
 			axis: "0.711 0.711 0.711 1", axisTitle: "0.711 0.711 0.711 1",
 			mine: "0 0 0 0" },
@@ -106,8 +106,8 @@
 			mine: "0 0 0 0" }
 	];
 
-	// The title colours are g_TeamColor_*, which is what ^8 and ^9 resolve to in
-	// the team names, so they are set apart from the row colours.
+	// The title colors are g_TeamColor_*, which is what ^8 and ^9 resolve to in
+	// the team names, so they are set apart from the row colors.
 	var PRESET_PARTS = [
 		{ key: "allies", label: "Allies row", dvars: ["g_ScoresColor_Allies"] },
 		{ key: "axis", label: "Axis row", dvars: ["g_ScoresColor_Axis"] },
@@ -130,9 +130,14 @@
 			'<path d="M51 50 L19 24 l-3.2 3.6 32 26 Z"/></svg>'
 	};
 
+	// The engine's default team names are localization keys; the banner shows
+	// the game's text for them (SEH_LocalizeTextMessage). English wording, which
+	// the German install the data comes from does not prove.
+	var TEAM_NAME_TEXT = { GAME_ALLIES: "Allies", GAME_AXIS: "Axis" };
+
 	var FIELDS = [
 		{ group: "Teams", dvar: "g_TeamName_Allies", kind: "text", def: "^8ATTACK^7", label: "Allies name" },
-		{ group: "Teams", dvar: "g_TeamName_Axis", kind: "text", def: "^9DEFENCE^7", label: "Axis name" },
+		{ group: "Teams", dvar: "g_TeamName_Axis", kind: "text", def: "^9DEFENSE^7", label: "Axis name" },
 		{ group: "Teams", dvar: "g_ScoresColor_Allies", kind: "color", def: "0.847 0.992 0.576 1", label: "Allies row" },
 		{ group: "Teams", dvar: "g_ScoresColor_Axis", kind: "color", def: "0.561 0.655 0.843 1", label: "Axis row" },
 		{ group: "Teams", dvar: "g_ScoresColor_Spectator", kind: "color", def: "1 0 0.2 0.5", label: "Spectator row" },
@@ -165,9 +170,10 @@
 		{ group: "Ping", dvar: "cg_ScoresPing_BgColor", kind: "color", def: "0 0 0 0", label: "Ping BgColor" }
 	];
 
-	// these are DVAR_TEMP and the mod resets them, so they go into the bind
-	var IN_BIND = ["g_TeamName_Allies", "g_TeamName_Axis", "g_ScoresColor_Allies",
-		"g_ScoresColor_Axis", "g_ScoresColor_Spectator", "g_ScoresColor_Free"];
+	// these are DVAR_TEMP and the mod resets them at every map start
+	// (_scoreboard.gsc), so they go into the bind
+	var IN_BIND = ["g_TeamName_Allies", "g_TeamName_Axis", "g_TeamColor_Allies", "g_TeamColor_Axis",
+		"g_ScoresColor_Allies", "g_ScoresColor_Axis", "g_ScoresColor_Spectator", "g_ScoresColor_Free"];
 
 	var state = {};
 	var controlsBox = null, screenBox = null, previewBox = null, hint = null;
@@ -225,7 +231,7 @@
 	function col(dvar) { return parseRgba(state[dvar]); }
 	function num(dvar) { return Number(state[dvar]); }
 
-	// ^0..^7 from the colour table, ^8 own team, ^9 enemy team. Anything else white.
+	// ^0..^7 from the color table, ^8 own team, ^9 enemy team. Anything else white.
 	function colorCodeRgb(digit, myTeam)
 	{
 		if (digit < 8) { return CODE_COLORS[digit].concat([1]); }
@@ -236,7 +242,7 @@
 		return [1, 1, 1, 1];
 	}
 
-	// Splits "^7promod^9LIVE" into coloured spans.
+	// Splits "^7promod^9LIVE" into colored spans.
 	function colorCodedSpans(text, startColor, myTeam)
 	{
 		var out = [];
@@ -305,7 +311,7 @@
 	}
 
 	// UI_DrawText is handed the text baseline, so the box is built around it.
-	// CalcXAdj: align 0 is left, 1 centred, 2 right with 4 units of padding.
+	// CalcXAdj: align 0 is left, 1 centered, 2 right with 4 units of padding.
 	function drawText(parent, spans, x, baseline, w, align, size)
 	{
 		var box = el("div", "sb-text");
@@ -323,10 +329,12 @@
 		return box;
 	}
 
-	// DrawListString drops the baseline by (textHeight + itemHeight) * cg_scoreboardTextOffset
-	function cellBaseline(y, rowH, size)
+	// DrawListString drops the baseline by (UI_TextHeight + itemHeight) * cg_scoreboardTextOffset;
+	// UI_TextHeight is int(scale * 48) (R_NormalizedTextScale), 16 at the rows' 0.35.
+	var ROW_TEXT_HEIGHT = Math.floor(0.35 * 48);
+	function cellBaseline(y, rowH)
 	{
-		return y + (size * 0.72 + rowH) * num("cg_scoreboardTextOffset");
+		return y + (ROW_TEXT_HEIGHT + rowH) * num("cg_scoreboardTextOffset");
 	}
 
 	function maxBars() { return Math.max(1, Math.round(num("cg_ScoresPing_MaxBars"))); }
@@ -338,7 +346,7 @@
 		return Math.max(1, maxBars() - Math.floor(ping / pingInterval()));
 	}
 
-	// Every bar in a row shares one colour: many bars lerp towards LowColor,
+	// Every bar in a row shares one color: many bars lerp towards LowColor,
 	// few towards HighColor. maxBars / 2 is an integer division in the engine.
 	function pingBarColor(bars)
 	{
@@ -433,7 +441,7 @@
 		var textColor = isMe ? col("cg_scoreboardMyColor") : [1, 1, 1, 1];
 		textColor = [textColor[0], textColor[1], textColor[2], 1];   // its alpha is replaced too
 
-		var baseline = cellBaseline(y, rowH, ROW_FONT);
+		var baseline = cellBaseline(y, rowH);
 		var cx = x;
 		for (var i = 0; i < cols.length; i++)
 		{
@@ -506,7 +514,10 @@
 
 		var bottom = top + height - 3 - 2 - 14 - 1;   // CG_CheckDrawScoreboardLine
 
-		for (var t = 0; t < teams.length; t++)
+		// CG_CheckDrawScoreboardLine: once a banner or row does not fit, nothing
+		// after it is drawn (scoresOffBottom), the next team's banner included.
+		var offBottom = false;
+		for (var t = 0; t < teams.length && !offBottom; t++)
 		{
 			if (y + bannerH > bottom) { break; }
 
@@ -519,7 +530,7 @@
 			screenBox.appendChild(icon);
 
 			var bx = x + bannerH + 8;
-			var spans = colorCodedSpans(teams[t].name, [1, 1, 1, 1], myTeam);
+			var spans = colorCodedSpans(TEAM_NAME_TEXT[teams[t].name] || teams[t].name, [1, 1, 1, 1], myTeam);
 			drawText(screenBox, spans, bx, y + bannerH, listWidth, 0, ROW_FONT);
 			drawText(screenBox, [{ text: "( " + teams[t].rows.length + " )", color: [1, 1, 1, 1] }],
 				bx + spanWidth(spans, ROW_FONT) + 8, y + bannerH, 60, 0, ROW_FONT);
@@ -527,7 +538,7 @@
 			y = y + bannerH + 4;
 			for (var r = 0; r < teams[t].rows.length; r++)
 			{
-				if (y + rowH > bottom) { break; }
+				if (y + rowH > bottom) { offBottom = true; break; }
 				drawRow(screenBox, cols, listWidth, x, y, rowH, teams[t].color, teams[t].rows[r],
 					teams[t].key === myTeam && r === ME, myTeam);
 				y = y + rowH + 4;
@@ -591,10 +602,24 @@
 		var parts = ["+scores"];
 		for (var b = 0; b < IN_BIND.length; b++)
 		{
-			parts.push(IN_BIND[b] + " " + valueFor(byName(IN_BIND[b])));
+			// "name" alone only prints the dvar, so an empty value stays out
+			var v = valueFor(byName(IN_BIND[b]));
+			if (v !== "")
+			{
+				parts.push(IN_BIND[b] + " " + v);
+			}
 		}
 
 		outBind.textContent = 'bind TAB "' + parts.join(";") + '"';
+		// the console takes 255 characters (cl_keys.cpp); a longer bind works from a config only
+		var note = document.getElementById("sb-bind-note");
+		if (note !== null)
+		{
+			var n = outBind.textContent.length;
+			note.hidden = n <= 255;
+			note.textContent = note.hidden ? "" : "This bind has " + n +
+				" characters, more than the console's 255: put it into your config instead of the console.";
+		}
 
 		var board = [], teams = [];
 		for (var j = 0; j < FIELDS.length; j++)
@@ -610,19 +635,28 @@
 
 	/* ---------- controls ---------- */
 
+	var previewFrame = 0;
+
 	function update()
 	{
-		renderPreview();
-		renderPingLadder();
+		if (!previewFrame)
+		{
+			previewFrame = window.requestAnimationFrame(function ()
+			{
+				previewFrame = 0;
+				renderPreview();
+				renderPingLadder();
+			});
+		}
 		renderOutput();
 		markActivePreset();
 	}
 
-	/* ---------- colour presets ---------- */
+	/* ---------- color presets ---------- */
 
 	// The three dvars a preset touches all ignore the alpha you give them: rows
-	// are drawn at a fixed half, and the two text colours take the fade alpha.
-	// So the swatches show the colour opaque, and the exact value sits beside it.
+	// are drawn at a fixed half, and the two text colors take the fade alpha.
+	// So the swatches show the color opaque, and the exact value sits beside it.
 	function presetSwatch(part, value)
 	{
 		var cell = el("div", "sb-part");
@@ -669,7 +703,7 @@
 				state[PRESET_PARTS[i].dvars[d]] = value;
 			}
 		}
-		buildControls();   // the colour fields have to show the new values
+		buildControls();   // the color fields have to show the new values
 		update();
 		setHint(preset.name + " applied.");
 	}
@@ -757,7 +791,7 @@
 				text.value = state[f.dvar];
 				update();
 			});
-			// Three or four numbers; anything else keeps the last good colour
+			// Three or four numbers; anything else keeps the last good color
 			// instead of turning it white.
 			text.addEventListener("input", function ()
 			{
@@ -825,15 +859,16 @@
 			else
 			{
 				// A team name goes into a seta value and into the bind line: a
-				// quote would end the value early and a semicolon would start a
-				// new command, so a name with either keeps the last good one.
+				// quote would end the value early, a semicolon would start a new
+				// command and a \ at the end would make the closing quote part of
+				// the name (\"), so a name with any of them keeps the last good one.
 				input.addEventListener("input", function ()
 				{
-					var bad = /[";]/.test(input.value);
+					var bad = /[";]/.test(input.value) || /\\$/.test(input.value);
 					input.classList.toggle("is-invalid", bad);
 					if (bad)
 					{
-						setHint(f.label + " cannot contain quotes or semicolons.", true);
+						setHint(f.label + " cannot contain quotes or semicolons, or end in \\.", true);
 						return;
 					}
 					state[f.dvar] = input.value;
@@ -881,6 +916,28 @@
 	function resetState()
 	{
 		for (var i = 0; i < FIELDS.length; i++) { state[FIELDS[i].dvar] = FIELDS[i].def; }
+	}
+
+	// Reset: the values the stock 1.7 engine registers (window.COD4_DVAR_SUBSET,
+	// from the dvars tab's data); a field the data has no default for keeps its own.
+	function resetToEngine()
+	{
+		var engine = {};
+		(window.COD4_DVAR_SUBSET || window.COD4_DVARS || []).forEach(function (e) { engine[e.n.toLowerCase()] = e; });
+		for (var i = 0; i < FIELDS.length; i++)
+		{
+			var f = FIELDS[i];
+			var e = engine[f.dvar.toLowerCase()];
+			var d = e ? e.d : undefined;
+			if (f.kind === "num" || f.kind === "bool")
+			{
+				state[f.dvar] = typeof d === "number" ? d : f.def;
+			}
+			else
+			{
+				state[f.dvar] = typeof d === "string" ? d : f.def;
+			}
+		}
 	}
 
 	function init()
@@ -934,10 +991,10 @@
 		{
 			reset.addEventListener("click", function ()
 			{
-				resetState();
+				resetToEngine();
 				buildControls();
 				update();
-				setHint("Back to the game defaults.");
+				setHint("Back to the engine's defaults (stock 1.7).");
 			});
 		}
 

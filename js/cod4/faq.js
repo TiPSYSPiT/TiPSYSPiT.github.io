@@ -179,7 +179,9 @@
 			a: "com_maxfps sets the ceiling. Mind the spelling: com, not con.",
 			cfg: 'seta com_maxfps "250"',
 			cmd: "/com_maxfps 250",
-			note: "Default 85, range 0 to 1000. 125, 250 and 333 are the values you see most often."
+			note: "Default 85, range 0 to 1000. 125, 250 and 333 are the values you see most often, " +
+				"but Promod blocks the screen (\"SET COM_MAXFPS WITHIN 125-250\") while you play " +
+				"with less than 125 or more than 250."
 		},
 		{
 			group: "Graphics and performance",
@@ -262,7 +264,8 @@
 			cmd: "/exec mysettings.cfg",
 			note: "To write-protect it: right-click config_mp.cfg, Properties, tick Read-only, " +
 				"OK. Your settings then survive every restart, but nothing you change in the " +
-				"in-game menus is kept either. Put your own .cfg next to config_mp.cfg."
+				"in-game menus is kept either. Put your own .cfg into main (or the mod's folder); " +
+				"CoD4X also finds it in its players folder."
 		},
 		{
 			group: "The config file",
@@ -277,8 +280,9 @@
 		{
 			group: "The config file",
 			q: "How do I load a config while the game is running?",
-			a: "exec runs a file from the same folder config_mp.cfg lives in. Handy for a " +
-				"separate match config or a set of binds.",
+			a: "exec runs a file from the game's main folder, or the mod's folder while a mod " +
+				"runs; CoD4X looks in its players folder first. Handy for a separate match config " +
+				"or a set of binds.",
 			cmd: "/exec match.cfg"
 		},
 		{
@@ -286,7 +290,8 @@
 			q: "How do I save my current settings to a file?",
 			a: "writeconfig dumps every archived dvar and every bind into a file you name.",
 			cmd: "/writeconfig backup.cfg",
-			note: "It writes next to config_mp.cfg."
+			note: "It writes into the players folder (the one that holds profiles), not into " +
+				"your profile's folder."
 		},
 
 		/* ---------- Binds and scripts ---------- */
@@ -304,9 +309,10 @@
 			group: "Binds and scripts",
 			q: "How do I put several commands on one key?",
 			a: "Separate them with semicolons inside the quotes. They run in order, left to right.",
-			cfg: 'bind X "say Nice one; +smoke"',
+			cfg: 'bind X "cg_drawFPS 1; say FPS counter on"',
 			note: "This is the same trick the killfeed and scoreboard tabs use to re-apply " +
-				"colours that the mod resets."
+				"colors that the mod resets. An action such as +smoke only belongs first: the " +
+				"game sends the matching -smoke on release only when the bind starts with +."
 		},
 		{
 			group: "Binds and scripts",
@@ -375,7 +381,8 @@
 				"the game numbers the file for you.",
 			cfg: 'bind F9 "record"\nbind F10 "stoprecord"',
 			cmd: "/record match1",
-			note: "Demos land in the same folder as your config. Play one with /demo match1."
+			note: "Demos land in the demos folder inside main, or inside the mod's folder while a " +
+				"mod runs. Play one with /demo match1."
 		},
 		{
 			group: "Demos and screenshots",
@@ -388,8 +395,6 @@
 
 	var list = null, search = null, count = null, empty = null, hint = null;
 	var items = [];
-
-	/* ---------- helpers ---------- */
 
 	/* ---------- rendering ---------- */
 

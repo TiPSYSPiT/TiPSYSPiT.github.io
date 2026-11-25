@@ -8,8 +8,6 @@
  *       loads every url not loaded yet; they run in the order given, also
  *       across calls (async = false), and a url asked for twice loads once.
  *       done(ok) runs once all of them have run; ok is false if one failed.
- *   Loader.loaded(urls)
- *       true when every url has run.
  */
 (function ()
 {
@@ -71,10 +69,5 @@
 		});
 	}
 
-	function loaded(urls)
-	{
-		return urls.every(function (url) { return state[url] === "loaded"; });
-	}
-
-	window.Loader = { load: load, loaded: loaded };
+	window.Loader = { load: load };
 })();

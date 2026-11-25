@@ -339,13 +339,10 @@ window.COD2_TEXT = (function ()
 
 	return {
 		isDigit: isDigit,
-		segments: segments,
 		plain: plain,
 		stripCodes: stripCodes,
-		codeAt: codeAt,
 		applyCode: applyCode,
 		randomColors: randomColors,
-		rgbOf: rgbOf,
 		ready: ready,
 		draw: draw,
 		makePalette: makePalette,

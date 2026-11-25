@@ -17,7 +17,7 @@ window.GAMES.push({
 		{ id: "tab-cod2-dvars", panel: "panel-cod2-dvars", label: "dvars", slug: "dvars",
 			scripts: ["js/shared/dvar-table.js", "js/cod2/dvars-data.js", "js/cod2/dvars.js"] },
 		{ id: "tab-cod2-maps", panel: "panel-cod2-maps", label: "maps", slug: "maps",
-			scripts: ["js/cod2/rcon-data.js", "js/cod2/name-data.js", "js/cod2/maps-data.js", "js/cod2/maps.js", "js/cod2/grenades-data.js", "js/cod2/tactics-data.js", "js/cod2/tactics.js"] },
+			scripts: ["js/cod2/ui.js", "js/cod2/maps-data.js", "js/cod2/maps.js"] },
 		{ id: "tab-cod2-name", panel: "panel-cod2-name", label: "name generator", slug: "name-generator",
 			scripts: ["js/cod2/ui.js", "js/cod2/name-data.js", "js/cod2/text.js", "js/cod2/namegen.js"] },
 		{ id: "tab-cod2-rcon", panel: "panel-cod2-rcon", label: "rcon", slug: "rcon",

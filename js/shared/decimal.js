@@ -4,7 +4,7 @@
  * <input type="number"> follows the system locale: a German Chrome shows and
  * expects "0,5", while every config line needs "0.5". So the tools use text
  * fields instead (inputmode="decimal" still brings up the number keyboard on
- * phones) and this helper gives them the rest of a number field's behaviour:
+ * phones) and this helper gives them the rest of a number field's behavior:
  *
  *   Decimal.attach(input, { min, max, step, buttons })
  *       commas typed or pasted turn into points at once, and the arrow keys
@@ -30,7 +30,8 @@
 	function parse(text)
 	{
 		var s = String(text).trim().replace(/,/g, ".");
-		return NUMBER.test(s) ? Number(s) : null;
+		// so many digits that it is no finite number: no value, not Infinity
+		return NUMBER.test(s) && isFinite(Number(s)) ? Number(s) : null;
 	}
 
 	// Space separated values: a comma inside a value is a decimal comma, a

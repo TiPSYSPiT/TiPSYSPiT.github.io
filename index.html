@@ -70,8 +70,9 @@
 		<script src="js/shared/tabs.js"></script>
 
 		<section class="panel" id="panel-checker" role="tabpanel" aria-labelledby="tab-checker" tabindex="0">
-			<p class="lede">Paste or load a config to scan it for disallowed DVARs and binds. Nothing is
-				uploaded &mdash; the scan runs in your browser.</p>
+			<p class="lede">Paste or load a config to scan it for disallowed DVARs and binds. A banned word
+				in a name, a server or map name or chat text is listed for review, not as a violation. Nothing
+				is uploaded &mdash; the scan runs in your browser.</p>
 
 			<form class="card" action="#">
 				<label class="visually-hidden" for="cfg">Config</label>
@@ -141,6 +142,7 @@
 						<option value="cheat">cheat protected</option>
 						<option value="Engine">cheat flag in stock 1.7</option>
 						<option value="CoD4x">cheat flag from CoD4x</option>
+						<option value="Stock cheat">cheat flag in stock 1.7 only</option>
 						<option value="Promod">Promod enforced</option>
 						<option value="Read-only">read-only</option>
 						<option value="Init only">init only</option>
@@ -186,8 +188,9 @@
 		</section>
 
 		<section class="panel" id="panel-killfeed" role="tabpanel" aria-labelledby="tab-killfeed" tabindex="0" hidden>
-			<p class="lede">Pick a colour per DVAR, or paste the values from your config to see which colour
-				they are. CoD4 writes red, green, blue and alpha as numbers from 0 to 1.</p>
+			<p class="lede">Pick a color per DVAR, or paste the values from your config to see which color
+				they are. CoD4 writes red, green, blue and alpha as numbers from 0 to 1. The scoreboard
+				generator's bind sets g_TeamColor_Allies and g_TeamColor_Axis too: the last bind you press wins.</p>
 
 			<div class="card">
 				<div class="kf-bind">
@@ -240,6 +243,7 @@
 					<button class="btn btn-sm" type="button" id="kf-copy-bind">Copy</button>
 				</div>
 				<pre class="kf-output" id="kf-output-bind"></pre>
+				<p class="mm-note" id="kf-bind-note" hidden></p>
 			</div>
 
 			<div class="kf-out">
@@ -253,10 +257,11 @@
 
 		<section class="panel" id="panel-sb" role="tabpanel" aria-labelledby="tab-sb" tabindex="0" hidden>
 			<p class="lede">Set up the scoreboard, watch it change, and copy the config lines.
-				The preview follows the layout rules from the game source.</p>
+				The preview follows the layout rules from the game source. The killfeed colors tab's bind
+				sets g_TeamColor_Allies and g_TeamColor_Axis too: the last bind you press wins.</p>
 
 			<details class="sb-presets">
-				<summary class="sb-presets-head">Colour presets</summary>
+				<summary class="sb-presets-head">Color presets</summary>
 				<div class="sb-preset-list" id="sb-presets"></div>
 			</details>
 
@@ -265,7 +270,7 @@
 			<div class="kf-out">
 				<div class="kf-out-head">
 					<span class="kf-out-title">Preview</span>
-					<button class="btn btn-sm" type="button" id="sb-reset">Reset</button>
+					<button class="btn btn-sm" type="button" id="sb-reset" title="Every value back to the engine's default (stock 1.7)">Reset</button>
 				</div>
 				<div class="sb-preview" id="sb-preview">
 					<div class="sb-screen" id="sb-screen"></div>
@@ -280,6 +285,7 @@
 					<button class="btn btn-sm" type="button" id="sb-copy-bind">Copy</button>
 				</div>
 				<pre class="kf-output" id="sb-out-bind"></pre>
+				<p class="mm-note" id="sb-bind-note" hidden></p>
 			</div>
 
 			<div class="kf-out">
@@ -292,7 +298,7 @@
 
 			<div class="kf-out">
 				<div class="kf-out-head">
-					<span class="kf-out-title">teams and colours</span>
+					<span class="kf-out-title">teams and colors</span>
 					<button class="btn btn-sm" type="button" id="sb-copy-teams">Copy</button>
 				</div>
 				<pre class="kf-output" id="sb-out-teams"></pre>
@@ -378,9 +384,9 @@
 		</section>
 
 		<section class="panel" id="panel-ft" role="tabpanel" aria-labelledby="tab-ft" tabindex="0" hidden>
-			<p class="lede">Set the film colours, see them on five maps the way the game draws them, and copy the
-				lines into your config. The preview runs the game's own colour shader on renders of the maps
-				taken before any colour grading.</p>
+			<p class="lede">Set the film colors, see them on five maps the way the game draws them, and copy the
+				lines into your config. The preview runs the game's own color shader on renders of the maps
+				taken before any color grading.</p>
 
 			<div class="ft-layout">
 				<details class="sb-presets ft-presets">
@@ -463,11 +469,11 @@
 								r_desaturation 0 and r_filmTweakInvert 0, which the preview follows.</span>
 							<span id="ft-showgamma-desc">r_gamma: shown as in fullscreen; windowed, screenshots and
 								recordings leave it out.</span>
-							<span id="ft-clip-desc">Lost detail: pink where colours are cut at white, blue where the
+							<span id="ft-clip-desc">Lost detail: pink where colors are cut at white, blue where the
 								picture is near black.</span></p>
 						<p class="mm-note ft-monitor"><span class="mm-tip-icon" aria-hidden="true">i</span><span>The result
 								can look different depending on your monitor (IPS, TN, VA, OLED), its calibration and
-								settings (brightness, contrast, gamma, colour profile). Always fine-tune in game.</span></p>
+								settings (brightness, contrast, gamma, color profile). Always fine-tune in game.</span></p>
 						<p class="mm-note" id="ft-note" aria-live="polite"></p>
 					</div>
 				</div>
@@ -480,7 +486,7 @@
 					<pre class="kf-output" id="ft-output"></pre>
 					<p class="mm-note">The r_filmTweak* dvars and r_gamma are saved to your config and work on
 						every server. r_filmUseTweaks is cheat protected: on a normal server its line does
-						nothing and every map keeps its own colours. On Promod the server switches it, and you
+						nothing and every map keeps its own colors. On Promod the server switches it, and you
 						turn it on and off in the Promod quick menu: 2. Film Tweaks.</p>
 					<p class="mm-note ft-sun-console" id="ft-sun-console"></p>
 				</div>
@@ -542,7 +548,7 @@
 					rel="noopener noreferrer">Open the CoD4 demo viewer</a>
 
 				<ul class="dm-list">
-					<li>Load a CoD4 demo straight into your browser and analyse it.</li>
+					<li>Load a CoD4 demo straight into your browser and analyze it.</li>
 					<li>Every value in the demo, laid out clearly.</li>
 					<li>Map view with background maps.</li>
 					<li>Runs entirely on your machine &mdash; nothing is uploaded.</li>
@@ -788,6 +794,8 @@
 						<select class="dv-select" id="c2-team">
 							<option value="allies">Allies</option>
 							<option value="axis">Axis</option>
+							<option value="free">no team (free for all)</option>
+							<option value="spectator">Spectator</option>
 						</select>
 					</label>
 					<label class="d2-check"><input type="checkbox" id="c2-dead"> dead</label>
@@ -949,8 +957,9 @@
 
 				<div class="fq-item">
 					<h3 class="fq-q">Where is my config?</h3>
-					<p class="fq-a">In CoD2 1.3 it is <code>main/players/&lt;your profile&gt;/config_mp.cfg</code>. CoD2x
-						always uses <code>main/config_mp.cfg</code>. The game writes your changed settings back into it.</p>
+					<p class="fq-a">It is <code>players/&lt;your profile&gt;/config_mp.cfg</code> in the game's
+						<code>main</code> folder. CoD2 1.3 uses the mod's folder instead while a mod runs; CoD2x always
+						keeps it in <code>main</code>. The game writes your changed settings back into it.</p>
 				</div>
 			</section>
 
@@ -985,6 +994,7 @@
 				<div class="fq-item">
 					<h3 class="fq-q">How do I set up a zPAM server?</h3>
 					<ol class="fq-steps">
+						<li>zPAM 4.12 needs a CoD2x server (CoD2x 1.4.6.8 or newer); for plain CoD2 1.3 there is zPAM 3.36.</li>
 						<li>Put zPAM's .iwd and <code>zpam_maps_v7.iwd</code> into <code>main</code>; leave
 							<code>fs_game</code> empty.</li>
 						<li>Make a server.cfg with the <a class="fq-link" href="#cod2/server-config">server config</a> tab and
@@ -992,7 +1002,8 @@
 						<li>Start the server with <code>+set dedicated 2 +exec server.cfg</code>.</li>
 					</ol>
 					<p class="fq-note">zPAM needs web download (<code>sv_wwwDownload 1</code> and a working
-						<code>sv_wwwBaseURL</code>) so players get its files fast.</p>
+						<code>sv_wwwBaseURL</code>) so players get its files fast. Without a <code>g_password</code> zPAM
+						shows "Server password is not set!": normal for a public server.</p>
 				</div>
 			</section>
 		</section>

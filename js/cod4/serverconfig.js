@@ -19,9 +19,9 @@
 
 	var SECTIONS = [
 		{
-			title: "Colour codes",
+			title: "Color codes",
 			note: "Usable anywhere the server shows text: the host name, the message of the " +
-				"day, admin messages. ^ plus a digit switches colour from that point on.",
+				"day, admin messages. ^ plus a digit switches color from that point on.",
 			lines: [
 				{ code: "// ^1 red   ^2 green   ^3 yellow   ^4 blue" },
 				{ code: "// ^5 cyan  ^6 pink    ^7 white    ^0 black" }
@@ -46,7 +46,7 @@
 		{
 			title: "Slots and passwords",
 			lines: [
-				{ code: 'set sv_maxclients "20"', desc: "Total slots. Default 32." },
+				{ code: 'set sv_maxclients "20"', desc: "Total slots. Default 32 (CoD4X: 16). CoD4X only takes it at start: put +set sv_maxclients 20 on the command line." },
 				{ code: 'set sv_privateclients "0"',
 					desc: "Reserved slots, 0 to 64. Public slots are maxclients minus this." },
 				{ code: 'set rcon_password ""', desc: "Needed for every rcon command. Leave it empty and rcon is off." },
@@ -70,7 +70,7 @@
 			lines: [
 				{ code: 'set sv_minPing "0"', desc: "Lowest ping allowed on connect, 0 to 999. 0 means no limit." },
 				{ code: 'set sv_maxping "0"', desc: "Highest ping allowed on connect, 0 to 999. Default 0, so no limit." },
-				{ code: 'set sv_maxRate "25000"', desc: "Bandwidth ceiling per client. Default 5000, maximum 25000." },
+				{ code: 'set sv_maxRate "25000"', desc: "Bandwidth ceiling per client. Stock: default 5000, maximum 25000. CoD4X: default and maximum 100000, so 25000 lowers it there." },
 				{ code: 'set sv_fps "20"', desc: "Server tick rate, 10 to 1000. Default 20." }
 			],
 			note: "sv_fps also caps what a client's snaps setting can reach. Promod X lists " +
@@ -101,7 +101,7 @@
 			lines: [
 				{ code: 'set sv_cheats "0"', desc: "Cheat-protected dvars. Off for anything competitive." },
 				{ code: 'set sv_pure "1"', desc: "Refuse clients with modified iwd files. Default on." },
-				{ code: 'set sv_punkbuster "0"', desc: "PunkBuster. Default on." },
+				{ code: 'set sv_punkbuster "0"', desc: "PunkBuster. Default on. CoD4X only takes it at start: put +set sv_punkbuster 0 on the command line." },
 				{ code: 'set sv_disableClientConsole "0"', desc: "Take the console away from clients. Default off." },
 				{ code: 'set g_no_script_spam "1"', desc: "Silence script debug output. Default off." },
 				{ code: 'set g_banIPs ""', desc: "Comma separated list of banned addresses." }
@@ -112,7 +112,7 @@
 		{
 			title: "Bans",
 			lines: [
-				{ code: 'set sv_kickBanTime "3600"', desc: "How long a kicked player stays out, in seconds." }
+				{ code: 'set sv_kickBanTime "3600"', desc: "How long a kicked player stays out, in seconds, 0 to 3600. Default 300. Stock only: CoD4X does not have it." }
 			]
 		},
 		{
@@ -131,7 +131,7 @@
 			title: "Gameplay",
 			lines: [
 				{ code: 'set g_antilag "1"', desc: "Lag compensation on weapon hits. Default on." },
-				{ code: 'set g_compassShowEnemies "0"', desc: "Enemies permanently on the compass. Default off." }
+				{ code: 'set g_compassShowEnemies "0"', desc: "Enemies permanently on the compass. Default off. Cheat protected: it only changes with sv_cheats 1." }
 			]
 		},
 		{
@@ -147,9 +147,10 @@
 		{
 			title: "Master servers",
 			note: "Copied configs still carry a block of sv_master1 to sv_master7 and sv_gamespy " +
-				"pointing at Activision and GameSpy. None of those names is a CoD4 dvar, so the " +
-				"lines do nothing, and the GameSpy master servers were switched off in 2014. " +
-				"Server listing today runs through CoD4X."
+				"pointing at Activision and GameSpy. Stock CoD4 has none of those names, so there " +
+				"the lines do nothing; CoD4X has sv_master1 and sv_master2 for extra master " +
+				"servers (empty by default). The GameSpy master servers were switched off in " +
+				"2014. Server listing today runs through CoD4X."
 		},
 		{
 			title: "Free for all (dm)",
@@ -238,6 +239,14 @@
 				"promod_mode, so set the mode rather than these lines on a match server."
 		},
 		{
+			title: "Promod",
+			lines: [
+				{ code: 'set promod_mode "comp_public"',
+					desc: "Promod's mode; the rcon commands tab has the syntax. A value Promod does not take becomes comp_public." }
+			],
+			note: "Promod X warns on mp_backlot and asks for its own mp_backlot_x in the rotation."
+		},
+		{
 			title: "Map rotation",
 			lines: [
 				{ code: 'set sv_maprotationcurrent ""', desc: "Leave empty. The server fills it in as it works through the list." },
@@ -250,8 +259,6 @@
 	];
 
 	var list = null, hint = null;
-
-	/* ---------- helpers ---------- */
 
 	/* ---------- rendering ---------- */
 

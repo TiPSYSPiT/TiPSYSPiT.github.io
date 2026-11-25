@@ -19,9 +19,9 @@ window.DvarTable({
 		"CoD2rev": { show: "cheat", label: "cheat protected", title: "Cheat flag (CoD2rev server)" },
 		"CoD2x enforced": { show: "enforced", label: "CoD2x enforced", title: "CoD2x enforced" },
 		"set by zPAM": { show: "tag", label: "set by zPAM", title: "Set by zPAM" },
-		"Read-only": { show: "info", title: "Read-only" },
+		"Read-only": { show: "info", title: "Read-only", noConfig: true },
 		"Read-only after start": { show: "info", title: "Read-only after start" },
-		"Write-protected": { show: "info", title: "Write-protected" },
+		"Write-protected": { show: "info", title: "Write-protected", noConfig: true },
 		"zPAM rules": { show: "info", title: "zPAM rules" },
 		"Script": { show: "info", title: "Script / config only" }
 	}

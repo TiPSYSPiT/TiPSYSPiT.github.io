@@ -286,7 +286,8 @@
 			box.hidden = box.querySelector(".rc-item:not([hidden]), .rc-cell:not([hidden]), dt:not([hidden])") === null;
 		});
 
-		countBox.textContent = shown === total ? total + " commands" : shown + " of " + total + " commands";
+		// commands, settings, maps, gametypes and pam_mode values: "entries", not "commands"
+		countBox.textContent = shown === total ? total + " entries" : shown + " of " + total + " entries";
 		emptyBox.hidden = shown !== 0;
 		emptyBox.textContent = query === "" ? "No command matches these filters."
 			: "No command matches “" + searchBox.value.trim() + "” with these filters.";

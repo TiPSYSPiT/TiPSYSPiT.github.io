@@ -37,7 +37,7 @@
 	// to play with the two different.
 	//
 	// Whether a dvar is cheat protected (registered with 0x80, needs sv_cheats
-	// 1) comes from the dvars tab's data, window.COD4_DVARS: see cheatFlags().
+	// 1) comes from the dvars tab's data, window.COD4_DVAR_SUBSET: see cheatFlags().
 	//
 	// Left out on purpose: compassObjectiveArrow*, compassMinRadius,
 	// compassMinRange and compassObjectiveDrawLines are registered in
@@ -119,14 +119,13 @@
 	var icons = {};             // material -> decoded Image
 	var mapImages = {};         // texture file -> decoded Image
 	var mapLoading = {};        // texture file -> true while its script loads
+	var mapRound = 0;           // counts releaseMaps(): a texture asked for before one is not wanted
 	var currentMap = null;      // entry of MINIMAP_MAPS
 	var scene = null;           // player, teammates, enemies, objectives
 	var heading = 0;            // degrees clockwise from the map's north
 	var activeSince = 0;        // last change, for hud_fade_compass
 	var fadeFrame = 0;
 	var started = false;
-
-	/* ---------- hint ---------- */
 
 	/* ---------- options ---------- */
 
@@ -176,11 +175,12 @@
 	}
 
 	// An option is cheat protected when one of its dvars is registered with
-	// the cheat flag, as the dvars tab's data says (js/cod4/dvars-data.js).
+	// the cheat flag, as the dvars tab's data says (its few entries this tab
+	// reads: js/cod4/dvars-subset.js).
 	function cheatFlags()
 	{
 		var cheat = {};
-		(window.COD4_DVARS || []).forEach(function (e)
+		(window.COD4_DVAR_SUBSET || window.COD4_DVARS || []).forEach(function (e)
 		{
 			cheat[e.n.toLowerCase()] = e.c === true;
 		});
@@ -543,7 +543,7 @@
 	}
 
 	// CG_WorldPosToCompass for the compass on the HUD: the offset from the
-	// map rectangle's centre, and the same offset pulled back onto the
+	// map rectangle's center, and the same offset pulled back onto the
 	// rectangle's edge when it falls outside.
 	function worldToCompass(rect, up, from, to)
 	{
@@ -667,7 +667,7 @@
 		ctx.drawImage(img, x, y, w, h);
 	}
 
-	// CG_DrawRotatedPic: turned around its centre, clockwise for a positive
+	// CG_DrawRotatedPic: turned around its center, clockwise for a positive
 	// angle in degrees.
 	function drawRotated(ctx, img, x, y, w, h, angle, alpha)
 	{
@@ -684,7 +684,7 @@
 	}
 
 	// CG_CompassDrawTickertape: the strip holds the full circle, north at
-	// its left edge, and the part shown is centred on your heading.
+	// its left edge, and the part shown is centered on your heading.
 	function drawTape(ctx, img, rect, viewYaw, alpha)
 	{
 		if (!img || alpha <= 0)
@@ -712,7 +712,7 @@
 	}
 
 	// CG_CompassDrawPlayerMap and RB_DrawStretchPicRotateST: the map rectangle
-	// shows a square of the texture centred on you, compassMaxRange across,
+	// shows a square of the texture centered on you, compassMaxRange across,
 	// turned by your heading when compassRotation is on.
 	function drawMap(ctx, img, rect, viewYaw, alpha)
 	{
@@ -748,7 +748,7 @@
 		var c = Math.cos(rad(rotation));
 		var s = Math.sin(rad(rotation));
 
-		// Texture coordinates: centre + u * a + v * b, with u running right and
+		// Texture coordinates: center + u * a + v * b, with u running right and
 		// v down across the rectangle, each from -1 to 1.
 		var a = [radius * c * scaleS, radius * s * scaleT];
 		var b = [-radius * s * scaleS, radius * c * scaleT];
@@ -963,9 +963,14 @@
 			return;
 		}
 		mapLoading[file] = true;
+		var round = mapRound;
 
 		var finish = function ()
 		{
+			if (round !== mapRound)
+			{
+				return;
+			}
 			mapLoading[file] = false;
 			// (also when the map shown now shares this texture)
 			if (currentMap !== null && textureOf(currentMap) === file)
@@ -979,6 +984,11 @@
 		script.onload = function ()
 		{
 			var url = window.MINIMAP_IMAGES && window.MINIMAP_IMAGES[file];
+			script.parentNode.removeChild(script);
+			if (window.MINIMAP_IMAGES)
+			{
+				delete window.MINIMAP_IMAGES[file];      // (the image holds it now)
+			}
 			if (!url)
 			{
 				finish();
@@ -986,13 +996,28 @@
 			}
 			decode(url).then(function (img)
 			{
-				mapImages[file] = img;
+				if (round === mapRound)
+				{
+					mapImages[file] = img;
+				}
 				finish();
 			}, finish);
 		};
-		script.onerror = finish;
+		script.onerror = function ()
+		{
+			script.parentNode.removeChild(script);
+			finish();
+		};
 		document.head.appendChild(script);
 		updateStatus();
+	}
+
+	// Leaving the tab lets the decoded textures go (about 4 MB each).
+	function releaseMaps()
+	{
+		mapRound++;
+		mapImages = {};
+		mapLoading = {};
 	}
 
 	function mapById(id)
@@ -1052,8 +1077,6 @@
 			selectMap(mapSelect.value);
 		});
 	}
-
-	/* ---------- copy ---------- */
 
 	/* ---------- wiring ---------- */
 
@@ -1147,7 +1170,15 @@
 				if (!panel.hidden)
 				{
 					start();
+					if (currentMap !== null)
+					{
+						loadMapImage(currentMap);
+					}
 					render();
+				}
+				else
+				{
+					releaseMaps();
 				}
 			});
 		}

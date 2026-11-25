@@ -82,17 +82,24 @@
 	];
 
 	// Pre-lowercased lookups so we do not re-lowercase inside the scan loop.
-	var DVARS_LOWER = DISALLOWED_DVARS.map(function (v) { return v.toLowerCase(); });
+	var DVAR_BY_LOWER = {};     // lower-case name -> the name as listed
+	DISALLOWED_DVARS.forEach(function (v) { DVAR_BY_LOWER[v.toLowerCase()] = v; });
 	var CONTENTS_LOWER = DISALLOWED_CONTENTS.map(function (v) { return v.toLowerCase(); });
 	var PROTECTED_LOWER = PROTECTED_DVARS.map(function (v) { return v.toLowerCase(); });
 	var BLANKS = PROTECTED_LOWER.map(function (v) { return new Array(v.length + 1).join(" "); });
 
-	var BIND_RE = /^bind\s+(\S+)\s+(.+)$/i;
-	var SET_RE = /^set[aus]?\s+(\S+)\s+(.+)$/i;
+	var SET_COMMANDS = { set: true, seta: true, setu: true, sets: true };
+	// Free text where a banned word is usually harmless ("^1Killer", "Kill Zone",
+	// mp_killhouse, "say need a radar"): shown for review, not as a violation.
+	var REVIEW_DVARS = { name: true, sv_hostname: true, ui_mapname: true, mapname: true };
+	var CHAT_COMMANDS = { say: true, say_team: true };
+	var TOGGLE_COMMANDS = { toggle: true, togglep: true };
+	// Commands that are themselves on the contents list ("vstr", "wait").
+	var LISTED_COMMANDS = { vstr: true, wait: true };
 
 	var MAX_SNIPPET = 300;
 	var MAX_FILE_BYTES = 2 * 1024 * 1024;
-	var DOWNLOAD_FILE_NAME = "config_mp.cfg";
+	var DOWNLOAD_FILE_NAME = "config_mp.cfg";   // until a file is loaded: then its own name
 	var HIGHLIGHT_DEBOUNCE_MS = 120;
 
 
@@ -107,6 +114,10 @@
 	var copyBtn = null;
 	var downloadBtn = null;
 
+	var downloadName = DOWNLOAD_FILE_NAME;
+	var loadedEncoding = "utf-8";   // a loaded Windows-1252 file is written back as Windows-1252
+	var listedLines = [];           // the lines the shown findings were made from
+
 	var gutterLines = -1;
 	var highlightsOn = false;
 	var highlightTimer = null;
@@ -119,16 +130,100 @@
 		return escapeHtml(text);
 	}
 
-	// Strips one layer of matching quotes and any trailing line comment.
-	function normalizeToken(token)
+	// The engine's split of a line into commands (Cbuf_ExecuteBuffer, kisak
+	// qcommon/cmd.cpp): at a ";" outside quotes, every " counting, also an
+	// escaped one. A "//" does not stop it: in "// note; seta wh 1" the
+	// second command runs.
+	function splitCommands(text)
 	{
-		var value = token.replace(/\s*\/\/.*$/, "").trim();
-		if (value.length > 1 && ((value.charAt(0) === '"' && value.slice(-1) === '"') ||
-			(value.charAt(0) === "'" && value.slice(-1) === "'")))
+		var out = [];
+		var start = 0;
+		var quotes = 0;
+		for (var i = 0; i < text.length; i++)
 		{
-			value = value.slice(1, -1);
+			var ch = text.charAt(i);
+			if (ch === '"')
+			{
+				quotes++;
+			}
+			if ((ch === ";" && quotes % 2 === 0) || ch === "\n" || ch === "\r")
+			{
+				out.push(text.slice(start, i));
+				start = i + 1;
+				quotes = 0;
+			}
 		}
-		return value;
+		out.push(text.slice(start));
+		return out;
+	}
+
+	function isBlank(ch)
+	{
+		var code = ch.charCodeAt(0);
+		return code <= 32 && code !== 20 && code !== 21 && code !== 22;   // Cmd_IsWhiteSpaceChar
+	}
+
+	function commentAt(text, i)
+	{
+		return text.charAt(i) === "/" && (text.charAt(i + 1) === "/" || text.charAt(i + 1) === "*");
+	}
+
+	// The engine's arguments of one command (Cmd_TokenizeStringInternal): "//"
+	// before a token ends the command, "/* */" is skipped, a quoted token runs
+	// to the next quote (\" keeps a quote), any other token to a blank or a
+	// comment.
+	function tokenize(text)
+	{
+		var argv = [];
+		var i = 0;
+		var n = text.length;
+		for (;;)
+		{
+			while (i < n && isBlank(text.charAt(i)))
+			{
+				i++;
+			}
+			if (i >= n || (text.charAt(i) === "/" && text.charAt(i + 1) === "/"))
+			{
+				return argv;
+			}
+			if (text.charAt(i) === "/" && text.charAt(i + 1) === "*")
+			{
+				var end = text.indexOf("*/", i + 2);
+				if (end === -1)
+				{
+					return argv;
+				}
+				i = end + 2;
+				continue;
+			}
+			var token = "";
+			if (text.charAt(i) === '"')
+			{
+				i++;
+				while (i < n && text.charAt(i) !== '"')
+				{
+					if (text.charAt(i) === "\\" && text.charAt(i + 1) === '"')
+					{
+						i++;
+					}
+					token += text.charAt(i);
+					i++;
+				}
+				argv.push(token);
+				i++;   // past the closing quote
+			}
+			else
+			{
+				var from = i;
+				do
+				{
+					i++;
+				}
+				while (i < n && !isBlank(text.charAt(i)) && !commentAt(text, i));
+				argv.push(text.slice(from, i));
+			}
+		}
 	}
 
 	// Blanks out every protected DVAR name, keeping the length so nothing else
@@ -184,14 +279,7 @@
 		var lower = name.toLowerCase();
 		if (isProtected(lower)) { return null; }   // protected wins over the ban list
 
-		for (var i = 0; i < DVARS_LOWER.length; i++)
-		{
-			if (lower === DVARS_LOWER[i])
-			{
-				return DISALLOWED_DVARS[i];
-			}
-		}
-		return null;
+		return DVAR_BY_LOWER.hasOwnProperty(lower) ? DVAR_BY_LOWER[lower] : null;
 	}
 
 	function splitLines(text)
@@ -209,6 +297,95 @@
 			"</div>";
 	}
 
+	// The findings of one command. inBind: a command inside a bind's action,
+	// whose text the contents rule has already judged as a whole, so only the
+	// DVAR name rule runs on it.
+	function checkCommand(argv, add, inBind)
+	{
+		var command = argv[0].toLowerCase();
+		var bad;
+
+		if (command === "bind")
+		{
+			if (argv.length < 3 || inBind)
+			{
+				return;
+			}
+			var action = argv.slice(2).join(" ");
+			bad = findDisallowedContent(action);
+			if (bad !== null)
+			{
+				// the same check without the text say / say_team only print
+				var withoutChat = splitCommands(action).map(function (part)
+				{
+					var words = tokenize(part);
+					return words.length > 0 && CHAT_COMMANDS[words[0].toLowerCase()] ? words[0] : part;
+				}).join(";");
+				var badCommand = findDisallowedContent(withoutChat);
+				if (badCommand !== null)
+				{
+					add("orange", "Disallowed BIND contents", badCommand);
+				}
+				else
+				{
+					add("review", "Review: banned word in chat text", bad);
+				}
+			}
+			// what the key runs, command by command
+			splitCommands(action).forEach(function (part)
+			{
+				var inner = tokenize(part);
+				if (inner.length > 0)
+				{
+					checkCommand(inner, add, true);
+				}
+			});
+			return;
+		}
+
+		if (SET_COMMANDS[command] || TOGGLE_COMMANDS[command])
+		{
+			if (argv.length < 2)
+			{
+				return;
+			}
+			bad = findDisallowedDvar(argv[1]);
+			if (bad !== null)
+			{
+				add("red", "Disallowed DVAR name", bad);
+			}
+			if (SET_COMMANDS[command] && argv.length > 2 && !inBind)
+			{
+				bad = findDisallowedContent(argv.slice(2).join(" "));
+				if (bad !== null && REVIEW_DVARS[argv[1].toLowerCase()])
+				{
+					add("review", "Review: banned word in a name", bad);
+				}
+				else if (bad !== null)
+				{
+					add("orange", "Disallowed DVAR contents", bad);
+				}
+			}
+			return;
+		}
+
+		if (LISTED_COMMANDS[command])
+		{
+			if (!inBind)
+			{
+				add("orange", "Disallowed command", command);
+			}
+			return;
+		}
+
+		// "name value" sets a DVAR that exists, like set.
+		bad = findDisallowedDvar(argv[0]);
+		if (bad !== null)
+		{
+			add("red", "Disallowed DVAR name", bad);
+		}
+	}
+
 	// Returns findings as data so the result list and the highlight layer are
 	// always driven by the same scan.
 	function scan(lines)
@@ -218,58 +395,30 @@
 		for (var i = 0; i < lines.length; i++)
 		{
 			var line = lines[i].trim();
+			if (line === "")
+			{
+				continue;
+			}
 			var lineNumber = i + 1;
-
-			// Skip blank lines and full-line comments.
-			if (line === "" || line.indexOf("//") === 0)
+			var seen = {};
+			var add = function (severity, label, term)
 			{
-				continue;
-			}
+				var key = severity + "|" + label + "|" + term.toLowerCase();
+				if (!seen[key])
+				{
+					seen[key] = true;
+					findings.push({ line: lineNumber, severity: severity, label: label, term: term, text: line });
+				}
+			};
 
-			var match = BIND_RE.exec(line);
-			if (match !== null)
+			splitCommands(line).forEach(function (command)
 			{
-				var badAction = findDisallowedContent(normalizeToken(match[2]));
-				if (badAction !== null)
+				var argv = tokenize(command);
+				if (argv.length > 0)
 				{
-					findings.push({
-						line: lineNumber,
-						severity: "orange",
-						label: "Disallowed BIND contents",
-						term: badAction,
-						text: line
-					});
+					checkCommand(argv, add, false);
 				}
-				continue;
-			}
-
-			match = SET_RE.exec(line);
-			if (match !== null)
-			{
-				var badName = findDisallowedDvar(normalizeToken(match[1]));
-				if (badName !== null)
-				{
-					findings.push({
-						line: lineNumber,
-						severity: "red",
-						label: "Disallowed DVAR name",
-						term: badName,
-						text: line
-					});
-				}
-
-				var badValue = findDisallowedContent(normalizeToken(match[2]));
-				if (badValue !== null)
-				{
-					findings.push({
-						line: lineNumber,
-						severity: "orange",
-						label: "Disallowed DVAR contents",
-						term: badValue,
-						text: line
-					});
-				}
-			}
+			});
 		}
 
 		return findings;
@@ -342,7 +491,9 @@
 
 	/* ---------- highlight layer ---------- */
 
-	// A line flagged both red and orange is painted with the more severe colour.
+	// A line with several findings is painted with the most severe color.
+	var SEVERITY_RANK = { review: 1, orange: 2, red: 3 };
+
 	function severityByLine(findings)
 	{
 		var map = {};
@@ -350,7 +501,7 @@
 		for (var i = 0; i < findings.length; i++)
 		{
 			var f = findings[i];
-			if (map[f.line] !== "red")
+			if (!map[f.line] || SEVERITY_RANK[f.severity] > SEVERITY_RANK[map[f.line]])
 			{
 				map[f.line] = f.severity;
 			}
@@ -389,7 +540,8 @@
 		syncScroll();
 	}
 
-	// Keeps the colours in step while the config is edited after a scan.
+	// Keeps the colors and the findings (with their line numbers) in step
+	// while the config is edited after a scan.
 	function refreshHighlights()
 	{
 		if (input === null || !highlightsOn)
@@ -397,8 +549,7 @@
 			return;
 		}
 
-		var lines = splitLines(input.value);
-		renderHighlights(lines, scan(lines));
+		checkCfg();
 	}
 
 	function queueHighlightRefresh()
@@ -462,6 +613,7 @@
 
 		var lines = splitLines(input.value);
 		var findings = scan(lines);
+		listedLines = lines;
 
 		output.innerHTML = findings.length > 0
 			? renderFindings(findings)
@@ -469,7 +621,7 @@
 		output.hidden = false;
 		showResultTools(true);
 
-		// Colouring starts with the first scan and then tracks further edits.
+		// Coloring starts with the first scan and then tracks further edits.
 		highlightsOn = true;
 		renderHighlights(lines, findings);
 	}
@@ -518,10 +670,10 @@
 		var style = window.getComputedStyle(input);
 		var lineHeight = parseFloat(style.lineHeight) || 0;
 		var paddingTop = parseFloat(style.paddingTop) || 0;
-		var centred = paddingTop + (lineNumber - 1) * lineHeight -
+		var centered = paddingTop + (lineNumber - 1) * lineHeight -
 			(input.clientHeight - lineHeight) / 2;
 
-		input.scrollTop = centred > 0 ? centred : 0;
+		input.scrollTop = centered > 0 ? centered : 0;
 		input.scrollLeft = 0;
 		syncScroll();
 	}
@@ -538,6 +690,14 @@
 		var lines = splitLines(input.value);
 		if (index < 0 || index >= lines.length)
 		{
+			return;
+		}
+		// The list may be older than the text (an edit within the refresh delay):
+		// only remove the line the finding was made from.
+		if (lines[index] !== listedLines[index])
+		{
+			checkCfg();
+			setHint("The config changed, so the list was updated. Try again.", true);
 			return;
 		}
 
@@ -565,22 +725,18 @@
 			return;
 		}
 
-		var reader = new FileReader();
-
-		reader.onload = function ()
+		window.UI.readConfigFile(file).then(function (loaded)
 		{
-			input.value = String(reader.result);
+			input.value = loaded.text;
+			loadedEncoding = loaded.encoding;
+			downloadName = file.name;
 			checkCfg();
 			scrollToStart();
-			setHint("Loaded " + file.name + ".");
-		};
-
-		reader.onerror = function ()
+			setHint("Loaded " + file.name + (loaded.encoding === "windows-1252" ? " (Windows-1252)." : "."));
+		}, function ()
 		{
 			setHint("That file could not be read.", true);
-		};
-
-		reader.readAsText(file);
+		});
 	}
 
 	function copyConfig()
@@ -596,19 +752,21 @@
 
 	function downloadConfig()
 	{
-		var blob = new Blob([input.value], { type: "text/plain;charset=utf-8" });
-		var url = URL.createObjectURL(blob);
+		var out = window.UI.configBlob(input.value, loadedEncoding);
+		var url = URL.createObjectURL(out.blob);
 		var link = document.createElement("a");
 
 		link.href = url;
-		link.download = DOWNLOAD_FILE_NAME;
+		link.download = downloadName;
 		document.body.appendChild(link);
 		link.click();
 		document.body.removeChild(link);
 
 		// Give the browser a moment to start the download before releasing the blob.
 		window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-		setHint("Downloaded " + DOWNLOAD_FILE_NAME + ".");
+		setHint(out.lost > 0
+			? "Downloaded " + downloadName + "; " + out.lost + " character(s) Windows-1252 does not have became ?."
+			: "Downloaded " + downloadName + ".", out.lost > 0);
 	}
 
 	/* ---------- wiring ---------- */
@@ -712,8 +870,4 @@
 	{
 		init();
 	}
-
-	// Kept on window for the inline handlers in older copies of index.html.
-	window.checkCfg = checkCfg;
-	window.removeLine = removeLine;
 })();

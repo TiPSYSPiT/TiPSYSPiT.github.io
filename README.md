@@ -1,4 +1,4 @@
-# CoD4 Tools
+# CoD4 and CoD2 Tools
 
 A small set of browser tools for Call of Duty 4 / Promod and Call of Duty 2, all on one page.
 Nothing to install and nothing to set up — open `index.html` and it works.
@@ -30,39 +30,47 @@ match servers usually disallow.
 
 - Forbidden DVAR names are marked red, forbidden contents in binds and values
   orange. The name list covers 318 known cheat and cheat-menu names.
+- A banned word in a player, server or map name (`name`, `sv_hostname`,
+  `ui_mapname`, `mapname`) or in the text of `say` / `say_team` is listed gray
+  for review instead ("^1Killer", "Kill Zone", "say need a radar").
+- Commands are read the way the game reads them: split at `;`, also after a
+  `//`, with `/* */` skipped and quoted text kept together.
 - 33 protected client DVARs are never flagged, not even when the name contains a
   banned word.
 - Flagged lines are highlighted right in the text, with line numbers beside it.
 - Every finding has **Jump to this line** and **Remove this line**.
 - **Load .cfg** opens a local file, **Copy** puts the config on the clipboard,
-  **Download** saves it as `config_mp.cfg`.
+  **Download** saves it as `config_mp.cfg`, or under the loaded file's name
+  and in its encoding (Windows-1252 stays Windows-1252).
 
 ### rcon commands
 
 A Promod rcon reference with a copy button on every command: login and server
-commands, promod modes with their syntax and examples, game modes, match control,
-and all 21 maps.
+commands, kicking and banning players, promod modes with their syntax, examples
+and preset modes, game modes, match control, and all 21 maps.
 
 ### server configuration
 
 Everything a `server.cfg` normally sets, grouped by purpose, with a copy button
 per block: identity, slots and passwords, logging, connection limits, anti-cheat,
-voice, downloads, one block per gametype and the map rotation. Each setting
-carries the default and range the engine actually registers.
+voice, downloads, Promod, one block per gametype and the map rotation. Where a
+setting notes a default or range, it is the one the engine registers, with the
+CoD4X value where that differs.
 
 ### dvars
 
-Every CoD4 dvar from the stock 1.7 game, CoD4x and Promod (1929), searchable
+Every CoD4 dvar from the stock 1.7 game, CoD4x and Promod (1934), searchable
 by name or description, sortable by name, with filters for the protection and
 for each source. Columns: name, default, min, max, type, description, source.
-A click on a name copies `seta <name> "<default>"`.
+A click on a name copies `seta <name> "<default>"`, or the name alone where the
+default is not known or a config cannot set the dvar (read-only).
 
 - Stock values are the game's own registrations. Flags, the Windows-only dvars
   (`r_autopriority`, `cl_update…`, `r_smp_…`), enum values and string defaults
   come from the original Windows 1.7 `iw3mp.exe`, read by emulating its
   registration code (`tools/cod4_winexe.py`); defaults, ranges and
   descriptions from the disassembly of the 1.7 Mac build that CoD4x keeps
-  (`tools/cod4_dasm`), including the dvars it registers in loops
+  (`tools/cod4_dasm` in the CoD4x server repository), including the dvars it registers in loops
   (`con_gameMsgWindow0`–`3…`, one `bg_shock_volume_…` per sound channel).
   Descriptions are the game's own; where it has none, none is shown.
 - `scr_<gametype>_timelimit` and the other names the gametype scripts build
@@ -72,6 +80,8 @@ A click on a name copies `seta <name> "<default>"`.
   the file and line (or code address) it comes from:
   - **cheat protected** (tag): registered with the cheat flag (0x80) by stock
     1.7 or by CoD4x; only works with `sv_cheats 1`.
+  - cheat flag in stock 1.7 only (a small ⓘ): CoD4x registers it without the
+    flag (`g_debugBullets`).
   - **Promod enforced** (tag): no cheat flag, but Promod blocks the screen
     while it has the wrong value (`ui_mp/hud.menu`); the reason names the
     value each version wants (Promod 2.91 and Promod X differ for `rate`).
@@ -92,18 +102,19 @@ A click on a name copies `seta <name> "<default>"`.
   command is at the top of the script. To keep the file small, each
   protection reason is written once and the entries point to it.
 
-The minimap generator takes its cheat protected badges from the same data.
+The minimap generator checks its dvars against the same data and would mark a
+cheat protected one; none of its twelve dvars is cheat protected.
 
 ### killfeed colors
 
-Pick your two team colours and get the config line for them.
+Pick your two team colors and get the config line for them.
 
-- Colour picker, `r g b a` value and hex field per team — change any one and the
+- Color picker, `r g b a` value and hex field per team — change any one and the
   others follow.
-- You can paste the values you already have in your config to see what colour
+- You can paste the values you already have in your config to see what color
   they are.
 - A live preview shows how the names look in the killfeed.
-- The result is a bind line that re-applies the colours on every key press, which
+- The result is a bind line that re-applies the colors on every key press, which
   helps on servers that reset them:
 
   ```
@@ -116,13 +127,13 @@ Pick your two team colours and get the config line for them.
 
 Build your scoreboard and see it before you go in-game.
 
-- Team names, row colours, sizes and the ping display, all in one place.
+- Team names, row colors, sizes and the ping display, all in one place.
 - The preview updates as you type and follows the game's own layout rules.
 - A ping ladder shows what every ping range turns into: how many bars and which
-  colour, for the values you have set.
+  color, for the values you have set.
 - The output comes in three blocks with a copy button each: the `bind TAB` line
   for the values the mod resets on every team change, the `seta` lines for the
-  board and the ping graph, and the `seta` lines for the team names and colours.
+  board and the ping graph, and the `seta` lines for the team names and colors.
 
 ### minimap generator
 
@@ -140,10 +151,10 @@ Size the minimap and its icons and see the result on a real map.
 
 ### filmtweaks
 
-Set the film colours (`r_filmTweak*`, `r_filmUseTweaks`, `r_gamma`) and see them
+Set the film colors (`r_filmTweak*`, `r_filmUseTweaks`, `r_gamma`) and see them
 on Backlot, Citystreets, Crash, Crossfire and Strike.
 
-- The preview runs the game's own colour pass: the `postfx_color` pixel shader
+- The preview runs the game's own color pass: the `postfx_color` pixel shader
   from `code_post_gfx_mp.ff` with the constants `R_SetFilmInfo` and
   `R_UpdateColorManipulation` build, then the render target's clamp and the
   `r_gamma` ramp. In WebGL, or per pixel on a canvas without it.
@@ -158,7 +169,7 @@ on Backlot, Citystreets, Crash, Crossfire and Strike.
   shows the chosen spot on all five maps side by side, with the shadows and
   the share cut at white of each underneath.
   Promod server applies Promod's `r_desaturation 0` and `r_filmTweakInvert 0`;
-  Mark lost detail shows where colours are cut at white or near black.
+  Mark lost detail shows where colors are cut at white or near black.
 - The tab opens with filmtweaks on (`r_filmUseTweaks 1`, `r_filmTweakEnable 1`; the
   game's own default is 0 for both); Reset, a preset or imported lines that
   leave either out turn it on too. Imported lines that set one to 0 keep it,
@@ -177,7 +188,8 @@ on Backlot, Citystreets, Crash, Crossfire and Strike.
   block a setting, presets (six suggestions, then TiPSY's and four examples
   that set every dvar, `r_gamma` too; each with a thumbnail on the shown map; a
   preset sets all five maps at once), randomize and
-  fine-tune, importing pasted lines and a link that holds the settings.
+  fine-tune, importing pasted lines and a link with the shown film values, map,
+  spot and sunlight (not the per-map setup, keys or bind names).
 - After Console commands, the per-map setup. All maps is on when the tab
   opens: one `bind` (F3) with brightness, contrast, tints, desaturation and
   `r_gamma`, ending in `echo ^8[^9ALL_MAPS^8]^7`. Off: one bind per map,
@@ -188,7 +200,7 @@ on Backlot, Citystreets, Crash, Crossfire and Strike.
   (Toggle Film Tweaks: `r_filmUseTweaks` on / off), tagged Promod only. A
   warning when two binds that are written share a key; Copy all binds copies
   the toggles, then the filmtweak bind(s). Each bind's name can
-  be changed (letters, numbers, spaces, `_ - .` and colour codes `^0`–`^9`;
+  be changed (letters, numbers, spaces, `_ - .` and color codes `^0`–`^9`;
   empty is the default, ↺ resets it).
 - Under the preview, a note that the result looks different from monitor to
   monitor; fine-tune in game.
@@ -196,8 +208,8 @@ on Backlot, Citystreets, Crash, Crossfire and Strike.
   viewer's 3D maps (lightmaps, light grid, sun shadows, fog, sky), before any
   film pass: `<map>_<spot>.js` the start view (1280×688), `360/<map>_<spot>.js`
   the six 2048×2048 faces of the 360° view, loaded only when the spot is shown
-  (1024 on a phone) and let go when you leave the tab. The start views of the
-  other maps load when All maps opens.
+  (1024 on a phone) and let go when you leave the tab, as the start views are.
+  The start views of the other maps load when All maps opens.
   The spawns are the S&D spawn point nearest the spawns' middle; A, B and mid
   are where the players of a recorded match stood most often there.
 
@@ -216,8 +228,8 @@ config line and the console command, with a copy button on each.
 
 ## CoD2
 
-The tabs, in order: name generator, chat generator, config checker, server
-config, maps, dvars, rcon, demos, FAQ. Everything comes from the CoD2 1.3 game,
+The tabs, in order: chat generator, config checker, demo viewer, dvars, maps,
+name generator, rcon, server config, FAQ. Everything comes from the CoD2 1.3 game,
 CoD2x and zPAM themselves; nothing from CoD4.
 
 ### name generator
@@ -366,9 +378,11 @@ search by name, internal name or zPAM version.
 ### dvars
 
 Every CoD2 dvar from the stock 1.3 game, CoD2x and zPAM, plus the dvars only
-the CoD2rev server has (1377 in all), searchable by name or description,
+the CoD2rev server has (1388 in all), searchable by name or description,
 sortable by name, with filters for the protection and for each source. Columns: name, default, min, max, type, description, source.
-A click on a name copies `seta <name> "<default>"`.
+A click on a name copies `seta <name> "<default>"`, or the name alone where the
+default is not known or a config cannot set the dvar (read-only,
+write-protected).
 
 - Each dvar's protection, beside the name; a click on it shows the reason and
   the file and line it comes from:
@@ -378,8 +392,8 @@ A click on a name copies `seta <name> "<default>"`.
     reason says so.
   - **CoD2x enforced** (tag): while the server sets `g_competitive 1` (zPAM
     does), CoD2x locks it, e.g. `com_maxfps` to 125–250.
-  - **set by zPAM** (tag): zPAM sets it once when a player joins; the player can
-    change it afterwards.
+  - **set by zPAM** (tag): zPAM sets it once, after the player's first team
+    pick; the player can change it afterwards.
   - read-only, write-protected (`DVAR_ROM`, `DVAR_NOWRITE`, also where CoD2x
     sets it only on clients: `g_competitive`), read-only after start (the
     renderer adds `DVAR_ROM` when it starts, after the configs ran:
@@ -403,7 +417,10 @@ A click on a name copies `seta <name> "<default>"`.
   40, `cl_maxpackets` max 125, `com_hunkMegs` 512, `r_lodScale` 0–1).
 - Names built in a loop are listed one by one and marked "Generated name" in the
   description: CoD2x's `sv_wallbang_surface_<type>`, zPAM's
-  `scr_streamer_text1`–`4`, `ui_matchinfo_map1`–`3`.
+  `scr_streamer_text1`–`4`, `ui_matchinfo_map1`–`3` and
+  `sv_map1_name`–`sv_map3_team2` (`name`, `score1`, `score2`, `team1`, `team2`),
+  and CoD2x's `cg_headNationIcon…`, `cg_headName…`, `cg_headWeaponIcon…` and
+  `cg_headWeaponName…`, each for Spectator, Dead and Alive.
 - CoD2 registers its dvars without descriptions, so the descriptions come only
   from CoD2x's and zPAM's own documentation and code comments.
 - CoD2x is read from its current source; the data file's header and the tab name
@@ -506,7 +523,11 @@ js/cod4/game.js         CoD4 and its tabs
 js/cod4/                one script per tab: checkcfg.js, rcon.js, serverconfig.js,
                         dvars.js, killfeed.js, scoreboard.js, minimap.js,
                         filmtweaks.js, faq.js
+js/cod4/filmtweaks-360.js
+                        the 360° view of the filmtweaks tab (WebGL cube faces)
 js/cod4/dvars-data.js   the dvar list (dvars-proof.json: its proofs, not loaded)
+js/cod4/dvars-subset.js the few entries of that list the filmtweaks and minimap
+                        tabs read, built with it, so they load 1 KB, not 300
 js/cod4/killfeed-icons.js
                         the killfeed icons as data URLs, so they can be measured
                         from disk too
@@ -531,26 +552,30 @@ js/cod2/serverconfig.js the server config
 js/cod2/server-data.js  what each zPAM pam_mode sets, zPAM's example values
 js/cod2/maps.js         the maps tab
 js/cod2/maps-data.js    the stock maps and what zPAM changes on them
-js/cod2/tactics.js      the tactics board of the maps tab
+js/cod2/tactics.js      the tactics board of the maps tab; it and its data load with
+                        the first click on Tactics, not with the tab
 js/cod2/tactics-data.js the S&D spawns and bomb sites of each map, for the board
 js/cod2/grenades-data.js
                         each nation's grenades and HUD icons, for the board
 js/cod2/maps/           one script per map with its overhead images for the board,
                         loaded when the board opens that map
 assets/cod4/            icons/cod4.png (browser tab and game switcher, from the
-                        CoD4 demo viewer; cod4.ico is not used by the page),
+                        CoD4 demo viewer),
                         scoreboard/preview-bg.png (loaded with the scoreboard tab),
-                        filmtweaks/: one script per map with its base image for the
-                        filmtweaks preview, loaded when that tab opens
-assets/cod2/            icons/cod2.png (from the CoD2 demo viewer; cod2.ico is not
-                        used by the page),
+                        filmtweaks/: per spot (5 maps × 5 spots) its start view,
+                        <map>_<spot>.js, and the same view without sun,
+                        <map>_<spot>_sunoff.js; filmtweaks/360/: the 360° views,
+                        with and without sun; each loaded only when it is shown
+assets/cod2/            icons/cod2.png (from the CoD2 demo viewer),
                         maps/: loading screens, top-down renders and zPAM radars
+LICENSE                 the license
 tools/                  build-cod4-dvars.py (with cod4_winexe.py) rebuilds
-                        js/cod4/dvars-data.js from CoD4, CoD4x and Promod;
+                        js/cod4/dvars-data.js and dvars-subset.js from CoD4,
+                        CoD4x and Promod;
                         build-minimap.py rebuilds
                         js/cod4/minimap/ from a CoD4 install and cod4-ff (needs
                         Pillow). For CoD2, from CoD2, CoD2x and zPAM:
-                        build-cod2-dvars.py, build-cod2-rcon.py,
+                        build-cod2-dvars.py (with cod2_binreg.py), build-cod2-rcon.py,
                         build-cod2-names.py, build-cod2-config.py,
                         build-cod2-server.py, build-cod2-maps.py (needs
                         Pillow and the cod2-demo map export) and

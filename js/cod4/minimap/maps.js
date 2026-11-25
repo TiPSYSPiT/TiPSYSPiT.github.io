@@ -6,7 +6,6 @@ window.MINIMAP_MAPS = [
 	{
 		"id": "mp_convoy",
 		"name": "Ambush",
-		"material": "compass_map_mp_convoy",
 		"upperLeft": [
 			4544.0,
 			4832.0
@@ -117,16 +116,11 @@ window.MINIMAP_MAPS = [
 					-576.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_backlot",
 		"name": "Backlot",
-		"material": "compass_map_mp_backlot",
 		"upperLeft": [
 			1912.0,
 			2616.0
@@ -277,16 +271,11 @@ window.MINIMAP_MAPS = [
 					1052.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_bloc",
 		"name": "Bloc",
-		"material": "compass_map_mp_bloc",
 		"upperLeft": [
 			5428.0,
 			-3768.0
@@ -397,16 +386,11 @@ window.MINIMAP_MAPS = [
 					-5568.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_bog",
 		"name": "Bog",
-		"material": "compass_map_mp_bog",
 		"upperLeft": [
 			416.0,
 			3680.0
@@ -517,16 +501,11 @@ window.MINIMAP_MAPS = [
 					2144.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_broadcast",
 		"name": "Broadcast",
-		"material": "compass_map_mp_broadcast",
 		"upperLeft": [
 			2688.0,
 			4608.0
@@ -677,16 +656,11 @@ window.MINIMAP_MAPS = [
 					-334.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_carentan",
 		"name": "Chinatown",
-		"material": "compass_map_mp_carentan",
 		"upperLeft": [
 			2472.0,
 			4032.0
@@ -842,16 +816,11 @@ window.MINIMAP_MAPS = [
 					2056.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_countdown",
 		"name": "Countdown",
-		"material": "compass_map_mp_countdown",
 		"upperLeft": [
 			3072.0,
 			3584.0
@@ -962,16 +931,11 @@ window.MINIMAP_MAPS = [
 					720.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_crash",
 		"name": "Crash",
-		"material": "compass_map_mp_crash",
 		"upperLeft": [
 			1976.0,
 			2528.0
@@ -1122,16 +1086,11 @@ window.MINIMAP_MAPS = [
 					-1429.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_creek",
 		"name": "Creek",
-		"material": "compass_map_mp_creek",
 		"upperLeft": [
 			-6546.3,
 			9944.0
@@ -1322,16 +1281,11 @@ window.MINIMAP_MAPS = [
 					5957.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_crossfire",
 		"name": "Crossfire",
-		"material": "compass_map_mp_crossfire",
 		"upperLeft": [
 			8288.0,
 			1280.0
@@ -1512,16 +1466,11 @@ window.MINIMAP_MAPS = [
 					-2660.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_citystreets",
 		"name": "District",
-		"material": "compass_map_mp_citystreets",
 		"upperLeft": [
 			7040.0,
 			2816.0
@@ -1612,16 +1561,11 @@ window.MINIMAP_MAPS = [
 					-316.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_farm",
 		"name": "Downpour",
-		"material": "compass_map_mp_farm",
 		"upperLeft": [
 			5104.0,
 			5408.0
@@ -1772,16 +1716,11 @@ window.MINIMAP_MAPS = [
 					2576.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_killhouse",
 		"name": "Killhouse",
-		"material": "compass_map_mp_killhouse",
 		"upperLeft": [
 			-504.0,
 			2936.0
@@ -1987,16 +1926,11 @@ window.MINIMAP_MAPS = [
 					1984.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_overgrown",
 		"name": "Overgrown",
-		"material": "compass_map_mp_overgrown",
 		"upperLeft": [
 			2848.0,
 			912.0
@@ -2087,16 +2021,11 @@ window.MINIMAP_MAPS = [
 					-2656.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_pipeline",
 		"name": "Pipeline",
-		"material": "compass_map_mp_pipeline",
 		"upperLeft": [
 			2696.0,
 			4216.0
@@ -2247,16 +2176,11 @@ window.MINIMAP_MAPS = [
 					1860.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_shipment",
 		"name": "Shipment",
-		"material": "compass_map_mp_shipment",
 		"upperLeft": [
 			1744.0,
 			1608.0
@@ -2407,16 +2331,11 @@ window.MINIMAP_MAPS = [
 					-187.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_showdown",
 		"name": "Showdown",
-		"material": "compass_map_mp_showdown",
 		"upperLeft": [
 			2688.0,
 			3072.0
@@ -2537,16 +2456,11 @@ window.MINIMAP_MAPS = [
 					-22.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_strike",
 		"name": "Strike",
-		"material": "compass_map_mp_strike",
 		"upperLeft": [
 			3032.0,
 			2904.0
@@ -2707,16 +2621,11 @@ window.MINIMAP_MAPS = [
 					440.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_vacant",
 		"name": "Vacant",
-		"material": "compass_map_mp_vacant",
 		"upperLeft": [
 			1744.0,
 			1864.0
@@ -2857,16 +2766,11 @@ window.MINIMAP_MAPS = [
 					-622.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_cargoship",
 		"name": "Wet Work",
-		"material": "compass_map_mp_cargoship",
 		"upperLeft": [
 			4264.0,
 			1744.0
@@ -2997,16 +2901,11 @@ window.MINIMAP_MAPS = [
 					309.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_crash_snow",
 		"name": "Winter Crash",
-		"material": "compass_map_mp_crash_snow",
 		"upperLeft": [
 			1976.0,
 			2528.0
@@ -3157,16 +3056,11 @@ window.MINIMAP_MAPS = [
 					-1429.0
 				]
 			}
-		],
-		"texture": [
-			1024,
-			1024
 		]
 	},
 	{
 		"id": "mp_backlot_x",
 		"name": "Backlot X (usermap)",
-		"material": "compass_map_mp_backlot",
 		"upperLeft": [
 			1912.0,
 			2616.0
@@ -3318,16 +3212,11 @@ window.MINIMAP_MAPS = [
 				]
 			}
 		],
-		"texture": [
-			1024,
-			1024
-		],
 		"imageFrom": "mp_backlot"
 	},
 	{
 		"id": "mp_cluster",
 		"name": "Cluster (usermap)",
-		"material": "compass_map_mp_cluster",
 		"upperLeft": [
 			448.0,
 			5952.0
@@ -3518,10 +3407,6 @@ window.MINIMAP_MAPS = [
 					4408.0
 				]
 			}
-		],
-		"texture": [
-			512,
-			512
 		]
 	}
 ];

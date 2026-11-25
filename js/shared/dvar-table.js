@@ -15,7 +15,8 @@
  * The column widths still come from all the rows: a few invisible rows
  * (visibility: collapse, a tbody of their own) hold the widest cells of each
  * column, so the columns do not change as more rows come in. A click
- * on a name copies it as a config line with its default; a click on a
+ * on a name copies it as a config line with its default (the name alone
+ * where the default is not known or a config cannot set it); a click on a
  * protection tag
  * (or the small "i" of a protection without a tag) opens a popover with the
  * reason and the source it comes from.
@@ -28,9 +29,10 @@
  *                -pop-text, -pop-ref
  *   sources      { key: name } of the sources, in the order they show
  *   defaultFrom  { dn value: note } for defaults that come from a config
- *   protections  { type: { show, label, title } }: show is "cheat" (orange
- *                tag), "enforced" (outlined tag), "tag" (grey tag) or "info"
- *                (no tag, only the "i"); a type not listed shows nothing
+ *   protections  { type: { show, label, title, noConfig } }: show is "cheat"
+ *                (orange tag), "enforced" (outlined tag), "tag" (gray tag) or
+ *                "info" (no tag, only the "i"); a type not listed shows
+ *                nothing. noConfig: a config line cannot set such a dvar
  */
 (function ()
 {
@@ -45,7 +47,7 @@
 	var CHUNK = 200;            // rows laid out at a time
 	var SIZERS = 6;             // candidates per column for its widest cell
 
-	// Numbers already carry a point; "inf" is the engine's FLT_MAX / INT_MAX.
+	// Values are shown as the data stores them; "inf" is the engine's FLT_MAX / INT_MAX.
 	function showValue(value)
 	{
 		if (value === undefined || value === null)
@@ -72,15 +74,22 @@
 				: shown === "" ? '<span class="d2-empty">""</span>' : escapeHtml(shown)) + "</td>";
 	}
 
-	// seta <name> "<default>"; a dvar without a known default gets "".
-	function configLine(entry)
+	// What a click on a name copies: seta <name> "<default>", or the name
+	// alone (with why) where such a line would not work: no known default, or
+	// a dvar a config cannot set (protections with noConfig).
+	function configLine(entry, protections)
 	{
-		var value = entry.d === undefined || entry.d === null ? "" : showValue(entry.d);
-		if (value === "∞" || value === "−∞")
+		var type = entry.p ? entry.p[0] : null;
+		if (type && protections[type] && protections[type].noConfig)
 		{
-			value = "";
+			return { text: entry.n, why: (protections[type].title || type).toLowerCase() + ": a config line would do nothing" };
 		}
-		return "seta " + entry.n + ' "' + String(value).replace(/"/g, "") + '"';
+		var value = entry.d === undefined || entry.d === null ? null : showValue(entry.d);
+		if (value === null || value === "∞" || value === "−∞")
+		{
+			return { text: entry.n, why: "its default is not known" };
+		}
+		return { text: "seta " + entry.n + ' "' + String(value).replace(/"/g, "") + '"', why: "" };
 	}
 
 	// The note after a default that does not come from a registration: the last word of its source
@@ -514,10 +523,10 @@
 			{
 				return;
 			}
-			var line = configLine(entries[Number(button.getAttribute("data-index"))]);
-			copyText(line).then(function ()
+			var line = configLine(entries[Number(button.getAttribute("data-index"))], config.protections);
+			copyText(line.text).then(function ()
 			{
-				setHint("Copied: " + line);
+				setHint(line.why ? "Copied the name only, " + line.why + ": " + line.text : "Copied: " + line.text);
 			}, function ()
 			{
 				setHint("Could not copy — select the text and copy manually.", true);

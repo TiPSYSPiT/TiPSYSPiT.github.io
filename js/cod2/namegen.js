@@ -201,9 +201,9 @@
 		{
 			list.push("Nothing visible is left, so the server names you UnnamedPlayer.");
 		}
-		else if (T.plain(name).trim() === "")
+		else if (zpamName(name) === "")
 		{
-			list.push("zPAM counts a name of only spaces as empty: a warning first, then a kick.");
+			list.push("zPAM counts this name as empty (nothing but colors and spaces): a warning first, then a kick.");
 		}
 		if (/\[\{.+\}\]/.test(name))
 		{
@@ -218,6 +218,43 @@
 			list.push("^8 and ^9 are the team colors (allies, axis); they change with the teams of the map.");
 		}
 		return list;
+	}
+
+	// The name as zPAM's empty-name check sees it: removeColorsFromString
+	// (global/string.gsc), where each ^ waits for a digit, so ^^11 is two
+	// colors, then the leading spaces taken off (_callbacksetup.gsc).
+	function zpamName(name)
+	{
+		var clean = "";
+		var depth = 0;
+		for (var i = 0; i < name.length; i++)
+		{
+			var c = name.charAt(i);
+			if (c === "^")
+			{
+				depth++;
+			}
+			else if (T.isDigit(c))
+			{
+				if (depth > 0)
+				{
+					depth--;
+				}
+				else
+				{
+					clean += c;
+				}
+			}
+			else
+			{
+				for (; depth > 0; depth--)
+				{
+					clean += "^";
+				}
+				clean += c;
+			}
+		}
+		return clean.replace(/^ +/, "");
 	}
 
 	function update()

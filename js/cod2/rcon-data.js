@@ -201,7 +201,7 @@ window.COD2_RCON = {
 				"Call_of_Duty_2_Multiplayer_MAC_1.3.c:286524",
 				"CoD2MP_s.exe@0x1abe78",
 				"CoD2MP_s.exe@0x1ac064",
-				"cod2x/README.md:133"
+				"cod2x/README.md:140"
 			]
 		},
 		{
@@ -217,7 +217,7 @@ window.COD2_RCON = {
 				"Call_of_Duty_2_Multiplayer_MAC_1.3.c:286550",
 				"CoD2MP_s.exe@0x1abe6c",
 				"CoD2MP_s.exe@0x1ac040",
-				"cod2x/README.md:133"
+				"cod2x/README.md:140"
 			]
 		},
 		{
@@ -721,9 +721,9 @@ window.COD2_RCON = {
 			"source": "cod2x",
 			"category": "players",
 			"proof": [
-				"cod2x/src/shared/server.cpp:1377",
-				"cod2x/src/shared/server.cpp:422",
-				"cod2x/README.md:133"
+				"cod2x/src/shared/server.cpp:1393",
+				"cod2x/src/shared/server.cpp:426",
+				"cod2x/README.md:140"
 			]
 		},
 		{
@@ -734,8 +734,8 @@ window.COD2_RCON = {
 			"source": "cod2x",
 			"category": "server",
 			"proof": [
-				"cod2x/src/shared/server.cpp:1380",
-				"cod2x/src/shared/server.cpp:1057"
+				"cod2x/src/shared/server.cpp:1396",
+				"cod2x/src/shared/server.cpp:1061"
 			]
 		},
 		{

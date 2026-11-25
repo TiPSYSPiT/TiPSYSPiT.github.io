@@ -2,7 +2,7 @@
  * Filmtweaks: the r_filmTweak* dvars and r_gamma, a live preview on five maps,
  * and the seta lines for config_mp.cfg.
  *
- * The preview uses the game's own colour pass, step for step:
+ * The preview uses the game's own color pass, step for step:
  *   R_SetFilmInfo        (gfx_d3d/r_scene.cpp) picks the film values: the
  *                        r_filmTweak* dvars with r_filmUseTweaks 1, the map's
  *                        vision file otherwise; then r_desaturation (cheat
@@ -78,9 +78,9 @@
 	// What Promod offers (promod/client.gsc setsunlight): 1.2 (a new player's
 	// setting), Stock (the map's own) and Off (0: no direct sun).
 	var SUN_CHOICES = [
-		{ id: "1.2", label: "1.2", value: 1.2 },
-		{ id: "stock", label: "Stock", value: null },
-		{ id: "off", label: "Off", value: 0 }
+		{ id: "1.2", label: "1.2" },
+		{ id: "stock", label: "Stock" },
+		{ id: "off", label: "Off" }
 	];
 	var SUN_MENU = "openscriptmenu quickpromodgfx 1";
 
@@ -114,7 +114,7 @@
 	var KEEP_CUBES = 2;         // 360 degree views kept on the graphics card (one on a phone): ~130 MB each
 
 	// Defaults and limits are the ones iw3mp.exe registers (R_RegisterDvars);
-	// init() checks them against the dvars tab's data (js/cod4/dvars-data.js),
+	// init() checks them against the dvars tab's data (js/cod4/dvars-subset.js),
 	// which also says which are cheat protected.
 	var CHEAT_TIP = "Cheat protected (registered with the cheat flag in stock 1.7): a seta line in your " +
 		"config does nothing on a normal server. Promod's server can still set it, see the tag next to it.";
@@ -135,16 +135,16 @@
 		desc: "The direct sun's strength. Stock is the map's own (Backlot 1.3, Citystreets 0.78, Crash 1.3, " +
 			"Crossfire 1, Strike 1), as without Promod; Off leaves no direct sun. Only the sunlit parts change. " +
 			"The preview scales the sun's share of the light the way the game does, from the map's 3D render." };
-	var TINT_TIP = "The swatch is the tint's colour; the numbers set its strength, up to 2 per channel. " +
-		"Picking a colour keeps the strength of the strongest channel.";
+	var TINT_TIP = "The swatch is the tint's color; the numbers set its strength, up to 2 per channel. " +
+		"Picking a color keeps the strength of the strongest channel.";
 
 	var BOOLS = {
 		useTweaks: { key: "useTweaks", dvar: "r_filmUseTweaks", def: 0, label: "Use tweaks",
 			promod: "Promod controlled", promodTip: PROMOD_USE_TIP,
-			desc: "1 uses the values below instead of the map's own film colours. 0 shows every map the way " +
+			desc: "1 uses the values below instead of the map's own film colors. 0 shows every map the way " +
 				"it ships, whatever the values below say." },
 		enable: { key: "enable", dvar: "r_filmTweakEnable", def: 0, label: "Film on", film: true,
-			desc: "The film colour pass itself. With tweaks in use and this at 0 the picture gets no colour " +
+			desc: "The film color pass itself. With tweaks in use and this at 0 the picture gets no color " +
 				"grading at all, not even the map's own." },
 		invert: { key: "invert", dvar: "r_filmTweakInvert", def: 0, label: "Invert", film: true,
 			promod: "Promod enforced", promodTip: PROMOD_INVERT_TIP,
@@ -157,11 +157,11 @@
 			desc: "Added to every pixel after the contrast: 0.1 lifts the whole picture by a tenth of white." },
 		contrast: { key: "contrast", dvar: "r_filmTweakContrast", def: 1.4, min: 0, max: 4, step: 0.01,
 			label: "Contrast", film: true,
-			desc: "Stretches every colour away from middle grey: 1 leaves it, 2 doubles the distance. The " +
+			desc: "Stretches every color away from middle gray: 1 leaves it, 2 doubles the distance. The " +
 				"game subtracts (contrast - 1) / 2, so raise Brightness with it to keep the picture as bright." },
 		desat: { key: "desat", dvar: "r_filmTweakDesaturation", def: 0.2, min: 0, max: 1, step: 0.01,
 			label: "Desaturation", film: true,
-			desc: "Mixes each colour towards its grey: 0 keeps the colours, 1 is black and white." },
+			desc: "Mixes each color towards its gray: 0 keeps the colors, 1 is black and white." },
 		gamma: { key: "gamma", dvar: "r_gamma", def: 0.8, min: 0.5, max: 3, step: 0.01, label: "Gamma",
 			tip: GAMMA_TIP,
 			desc: "The Brightness slider of the game's graphics options. Above 1 it brightens the dark and " +
@@ -171,11 +171,11 @@
 	var TINTS = {
 		light: { key: "light", dvar: "r_filmTweakLightTint", def: [1.1, 1.05, 0.85], min: 0, max: 2, step: 0.01,
 			label: "Light tint", film: true, tip: TINT_TIP,
-			desc: "Colour multiplier for the bright parts of the picture: 1 1 1 leaves them, above 1 " +
+			desc: "Color multiplier for the bright parts of the picture: 1 1 1 leaves them, above 1 " +
 				"strengthens that channel." },
 		dark: { key: "dark", dvar: "r_filmTweakDarkTint", def: [0.7, 0.85, 1], min: 0, max: 2, step: 0.01,
 			label: "Dark tint", film: true, tip: TINT_TIP,
-			desc: "Colour multiplier for the dark parts. In between, the game blends the two tints by each " +
+			desc: "Color multiplier for the dark parts. In between, the game blends the two tints by each " +
 				"pixel's brightness." }
 	};
 
@@ -194,14 +194,14 @@
 	// values and leave r_gamma alone, then TiPSY's and four examples that set
 	// every dvar, r_gamma too. A preset goes to every map.
 	var PRESETS = [
-		{ name: "Stock", desc: "Tweaks off: every map with its own film colours.",
+		{ name: "Stock", desc: "Tweaks off: every map with its own film colors.",
 			v: { useTweaks: 0, enable: 0, brightness: 0, contrast: 1.4, desat: 0.2, invert: 0,
 				light: [1.1, 1.05, 0.85], dark: [0.7, 0.85, 1] } },
 		{ name: "Tweak defaults", desc: "Tweaks on with the game's default values: what Promod's Film " +
 			"Tweaks: On shows on a config without values of its own.",
 			v: { useTweaks: 1, enable: 1, brightness: 0, contrast: 1.4, desat: 0.2, invert: 0,
 				light: [1.1, 1.05, 0.85], dark: [0.7, 0.85, 1] } },
-		{ name: "Bright & clear", desc: "Brighter, full colours, neutral tints.",
+		{ name: "Bright & clear", desc: "Brighter, full colors, neutral tints.",
 			v: { useTweaks: 1, enable: 1, brightness: 0.17, contrast: 1.25, desat: 0, invert: 0,
 				light: [1.05, 1.05, 1.05], dark: [1, 1, 1] } },
 		{ name: "High contrast", desc: "Deep shadows and strong highlights, neutral tints.",
@@ -213,19 +213,19 @@
 		{ name: "Warm", desc: "Golden light, a little less saturated.",
 			v: { useTweaks: 1, enable: 1, brightness: 0.16, contrast: 1.4, desat: 0.1, invert: 0,
 				light: [1.15, 1.05, 0.9], dark: [1.2, 1.05, 0.85] } },
-		{ name: "TiPSY's", desc: "Cool highlights, strong contrast, a little brighter.", example: true,
+		{ name: "TiPSY's", desc: "Cool highlights, strong contrast, a little brighter.",
 			v: { useTweaks: 1, enable: 1, brightness: 0.18, contrast: 1.8, desat: 0, invert: 0,
 				light: [0.55, 0.7, 0.8], dark: [1.55, 1.55, 2], gamma: 1.2 } },
-		{ name: "Example 1", desc: "Green highlights, the strongest contrast.", example: true,
+		{ name: "Example 1", desc: "Green highlights, the strongest contrast.",
 			v: { useTweaks: 1, enable: 1, brightness: 0.18, contrast: 1.9, desat: 0, invert: 0,
 				light: [0.5, 0.7, 0.5], dark: [1.65, 1.65, 2], gamma: 1.1 } },
-		{ name: "Example 2", desc: "Bright and blue, with a low r_gamma.", example: true,
+		{ name: "Example 2", desc: "Bright and blue, with a low r_gamma.",
 			v: { useTweaks: 1, enable: 1, brightness: 0.3, contrast: 1.5, desat: 0, invert: 0,
 				light: [0.45, 0.55, 0.7], dark: [1.6, 1.66, 1.9], gamma: 0.7 } },
-		{ name: "Example 3", desc: "Soft contrast, light blue shadows and highlights, a high r_gamma.", example: true,
+		{ name: "Example 3", desc: "Soft contrast, light blue shadows and highlights, a high r_gamma.",
 			v: { useTweaks: 1, enable: 1, brightness: 0, contrast: 1.2, desat: 0, invert: 0,
 				light: [0.8, 0.8, 1.2], dark: [1.8, 1.8, 2], gamma: 1.5 } },
-		{ name: "Example 4", desc: "Yellowish highlights, blue shadows, r_gamma 1.", example: true,
+		{ name: "Example 4", desc: "Yellowish highlights, blue shadows, r_gamma 1.",
 			v: { useTweaks: 1, enable: 1, brightness: 0.255, contrast: 1.6, desat: 0, invert: 0,
 				light: [0.7, 0.7, 0.55], dark: [1.25, 1.35, 1.81], gamma: 1 } }
 	];
@@ -239,10 +239,10 @@
 	// menu calls them Toggle Lighting and Toggle Film Tweaks): a menu response
 	// the server answers, so they do nothing without Promod.
 	var TOGGLES = [
-		{ id: "lighting", response: 1, name: "TOGGLE_LIGHTING", title: "Toggle Lighting", key: "F1", on: true,
+		{ response: 1, name: "TOGGLE_LIGHTING", title: "Toggle Lighting", key: "F1", on: true,
 			desc: "Each press steps the sunlight: 1.2, Stock (the map's own), Off; Promod keeps the choice. " +
 				"The Sunlight row above shows each." },
-		{ id: "filmtweaks", response: 2, name: "TOGGLE_FILMTWEAKS", title: "Toggle Film Tweaks", key: "F2", on: true,
+		{ response: 2, name: "TOGGLE_FILMTWEAKS", title: "Toggle Film Tweaks", key: "F2", on: true,
 			desc: "Switches r_filmUseTweaks on and off: your film values or the map's own film. Promod keeps the " +
 				"choice." }
 	];
@@ -270,7 +270,7 @@
 	var perMapOwn = false;
 
 	var fields = {};            // key -> input or [r, g, b] inputs
-	var swatches = {};          // tint key -> colour input
+	var swatches = {};          // tint key -> color input
 	var switches = {};          // bool key -> switch button
 	var offHints = {};          // switch key -> its hint after an import that turned it off
 	var dom = {};
@@ -278,7 +278,10 @@
 	var renderer = null;
 	var images = {};            // image id (<map>_<spot>) -> decoded Image of the start view
 	var loading = {};           // image id -> true while its script loads
+	var imageRound = 0;         // counts releaseImages(): a start view asked for before one is not wanted
 	var samples = {};           // image id -> Float32Array of a small copy, for the numbers
+	var measured = {};          // "id|pass" -> the numbers of measure(), until a sample changes
+	var measuredCount = 0;
 	var pano = null;            // the 360 degree views (filmtweaks-360.js), null without WebGL
 	var cubeLoading = {};       // image id -> true while its 360 degree view loads
 	var cubeFailed = {};        // image id -> true when it could not be shown
@@ -408,7 +411,7 @@
 		return choice === "1.2" ? 1.2 : choice === "off" ? 0 : SUN[mapId].stock;
 	}
 
-	// The direct sun's colour is sunColor x (sunlight - min) (gfx_d3d/r_bsp.cpp,
+	// The direct sun's color is sunColor x (sunlight - min) (gfx_d3d/r_bsp.cpp,
 	// r_bsp_load_obj.cpp): its share of the light, against the map's own.
 	function sunFactor(mapId)
 	{
@@ -488,6 +491,7 @@
 			delete samples[key];
 		});
 		composites = [];
+		forgetMeasures();
 	}
 
 	function startView(mapId, spot)
@@ -496,7 +500,7 @@
 		return v ? v : [0, 0];
 	}
 
-	/* ---------- the colour pass ---------- */
+	/* ---------- the color pass ---------- */
 
 	// The settings a map is shown with: in the per-map setup the map's own
 	// values and the shared switches, otherwise the one set of values.
@@ -827,6 +831,65 @@
 			rgb[j + 2] = data[i + 2] / 255;
 		}
 		samples[id] = rgb;
+		forgetMeasures();
+	}
+
+	function forgetMeasures()
+	{
+		measured = {};
+		measuredCount = 0;
+	}
+
+	// The sum of the q smallest values of a (whose order changes): a selection
+	// around the q-th smallest instead of sorting all of them.
+	function lowestSum(a, q)
+	{
+		var lo = 0;
+		var hi = a.length - 1;
+		var want = q - 1;
+		while (lo < hi)
+		{
+			var pivot = a[(lo + hi) >> 1];
+			var i = lo;
+			var j = hi;
+			while (i <= j)
+			{
+				while (a[i] < pivot)
+				{
+					i++;
+				}
+				while (a[j] > pivot)
+				{
+					j--;
+				}
+				if (i <= j)
+				{
+					var t = a[i];
+					a[i] = a[j];
+					a[j] = t;
+					i++;
+					j--;
+				}
+			}
+			if (want <= j)
+			{
+				hi = j;
+			}
+			else if (want >= i)
+			{
+				lo = i;
+			}
+			else
+			{
+				break;
+			}
+		}
+		var sum = 0;
+		for (var k = 0; k < q; k++)
+		{
+			sum += a[k];
+		}
+		return sum;
 	}
 
 	// Share of pixels cut at white and near black, the average brightness
@@ -834,8 +897,17 @@
 	// after the gamma ramp.
 	function measure(id, pass)
 	{
-		var rgb = samples[id];
 		var k = pass.k;
+		var key = [id, k.w, k.bias, k.base.join(","), k.delta.join(","), pass.gammaExp].join("|");
+		if (measured[key])
+		{
+			return measured[key];
+		}
+		if (measuredCount > 400)
+		{
+			forgetMeasures();
+		}
+		var rgb = samples[id];
 		var n = rgb.length / 3;
 		var lums = new Float32Array(n);
 		var cut = 0;
@@ -863,14 +935,10 @@
 			lums[i] = o[0] * LUM[0] + o[1] * LUM[1] + o[2] * LUM[2];
 			sum += lums[i];
 		}
-		lums.sort();
 		var q = Math.floor(n / 4);
-		var low = 0;
-		for (i = 0; i < q; i++)
-		{
-			low += lums[i];
-		}
-		return { cut: cut / n, black: black / n, mean: sum / n, shadows: low / q };
+		var low = lowestSum(lums, q);
+		measuredCount++;
+		return (measured[key] = { cut: cut / n, black: black / n, mean: sum / n, shadows: low / q });
 	}
 
 	function pct(x)
@@ -1062,8 +1130,13 @@
 			return;
 		}
 		loading[id] = true;
+		var round = imageRound;
 		var done = function ()
 		{
+			if (round !== imageRound)
+			{
+				return;                 // let go meanwhile (another tab): asked for again later
+			}
 			loading[id] = false;
 			schedule();
 			if (then)
@@ -1076,7 +1149,12 @@
 		script.onload = function ()
 		{
 			var url = window.FILMTWEAK_IMAGES && window.FILMTWEAK_IMAGES[id];
-			if (!url)
+			script.parentNode.removeChild(script);
+			if (window.FILMTWEAK_IMAGES)
+			{
+				delete window.FILMTWEAK_IMAGES[id];     // (the image holds it now)
+			}
+			if (!url || round !== imageRound)
 			{
 				done();
 				return;
@@ -1084,6 +1162,10 @@
 			var img = new Image();
 			img.onload = function ()
 			{
+				if (round !== imageRound)
+				{
+					return;
+				}
 				images[id] = img;
 				// (a view without sun is only mixed in: flatOf())
 				if (renderer !== null && !/_sunoff$/.test(id))
@@ -1096,8 +1178,32 @@
 			img.onerror = done;
 			img.src = url;
 		};
-		script.onerror = done;
+		script.onerror = function ()
+		{
+			script.parentNode.removeChild(script);
+			done();
+		};
 		document.head.appendChild(script);
+	}
+
+	// Leaving the tab lets the start views go too (a few MB each, decoded and
+	// on the graphics card); the ones needed load again, from the browser's
+	// cache, when the tab is back. The small samples for the numbers stay.
+	function releaseImages()
+	{
+		imageRound++;
+		dropComposites();
+		Object.keys(images).forEach(function (id)
+		{
+			if (renderer !== null)
+			{
+				renderer.drop(id);
+			}
+		});
+		images = {};
+		loading = {};
+		spotKey = "";
+		thumbKey = "";
 	}
 
 	// The start views needed now, one after another: the shown spot, the
@@ -1182,7 +1288,8 @@
 				cubeOrder = cubeOrder.filter(function (k) { return k !== id; }).concat([id]);
 				// the oldest go, never the one shown or its view without sun (a
 				// view asked for earlier can arrive after the shown one)
-				var keep = (smallDevice() ? 1 : KEEP_CUBES) * (sunFactor(view.map) !== 1 ? 2 : 1);
+				// with another sunlight only the shown pair (with and without sun): 4 would be ~540 MB
+				var keep = sunFactor(view.map) !== 1 ? 2 : (smallDevice() ? 1 : KEEP_CUBES);
 				while (cubeOrder.length > keep)
 				{
 					var shown = shownId();
@@ -1410,14 +1517,14 @@
 		}
 		else if (TINTS[spec.key] === spec)
 		{
-			var colour = el("input", "kf-color ft-color");
-			colour.type = "color";
-			colour.id = "ft-" + spec.key + "-colour";
-			colour.setAttribute("aria-label", spec.label + " colour");
-			colour.addEventListener("input", function () { pickColour(spec, colour.value); });
-			swatches[spec.key] = colour;
-			shell.label.htmlFor = colour.id;
-			row.appendChild(colour);
+			var color = el("input", "kf-color ft-color");
+			color.type = "color";
+			color.id = "ft-" + spec.key + "-color";
+			color.setAttribute("aria-label", spec.label + " color");
+			color.addEventListener("input", function () { pickColor(spec, color.value); });
+			swatches[spec.key] = color;
+			shell.label.htmlFor = color.id;
+			row.appendChild(color);
 			row.appendChild(el("span", "mm-range-hint", rangeText(spec) + " each"));
 
 			var group = el("span", "ft-rgb");
@@ -1562,14 +1669,14 @@
 		return s.length < 2 ? "0" + s : s;
 	}
 
-	// The swatch shows the tint's colour at a strength of at most 1.
+	// The swatch shows the tint's color at a strength of at most 1.
 	function swatchOf(tint)
 	{
 		var top = Math.max(1, tint[0], tint[1], tint[2]);
 		return "#" + hex2(tint[0] / top) + hex2(tint[1] / top) + hex2(tint[2] / top);
 	}
 
-	function pickColour(spec, hex)
+	function pickColor(spec, hex)
 	{
 		var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
 		if (m === null)
@@ -1750,7 +1857,7 @@
 		});
 		switchesOn(next, preset.v);
 		showOffHints({});
-		setSun(preset.sun || "stock");
+		// no preset sets the sunlight (it is not a config value), so it stays as chosen
 		// A preset is for every map, whichever map is shown and whether All
 		// maps is on: each map takes the preset's values; a value the preset
 		// leaves out (r_gamma, outside the examples) stays as the map had it.
@@ -2105,7 +2212,7 @@
 	}
 
 	// Each preset on the shown map, with its own r_gamma (an example) or the
-	// map's (the others), and the switches under the preview. Drawn while the
+	// map's (the others), the sunlight and the switches under the preview. Drawn while the
 	// list is open, again only when one of those changes: the presets
 	// themselves never do.
 	var THUMB_W = 192;
@@ -2115,7 +2222,8 @@
 	function drawThumbs()
 	{
 		var map = mapById(view.map);
-		var id = shownId();
+		// the start view with the chosen sunlight, as the spot buttons use it
+		var id = flatOf(view.map, view.spot).key || shownId();
 		if (!dom.presetsBox.open || renderer === null || !renderer.has(id))
 		{
 			return;
@@ -2265,12 +2373,16 @@
 	}
 
 	// What a name in a bind may hold: letters, numbers, spaces, _ - . and the
-	// colour codes ^0 to ^9. Quotes, semicolons and line breaks would end
+	// color codes ^0 to ^9. Quotes, semicolons and line breaks would end
 	// the bind or its command, so they go with everything else.
+	var NAME_MAX = 40;
+	var CONSOLE_MAX = 255;      // the console's input line (cl_keys.cpp: 256 with the end)
+
 	function cleanName(text)
 	{
+		// cut to 40 first, so a ^ the cut leaves without its digit goes too
 		return String(text).replace(/[\r\n\t]/g, " ").replace(/[^A-Za-z0-9 _.\-^]/g, "")
-			.replace(/\^(?![0-9])/g, "").replace(/\s+/g, " ").trim().slice(0, 40);
+			.replace(/\s+/g, " ").trim().slice(0, NAME_MAX).replace(/\^(?![0-9])/g, "").trim();
 	}
 
 	// The name a bind shows: your own, else the default.
@@ -2366,12 +2478,18 @@
 				f.classList.toggle("is-invalid", bad.indexOf(f) !== -1 || f.ftBadKey === true);
 			}
 		});
+		// a bind the console cannot take in one line still works from the config
+		var long = list.filter(function (b) { return b.line.length > CONSOLE_MAX; }).map(function (b)
+		{
+			return (allMaps && !b.toggle ? "The filmtweak bind" : "The bind of " + b.who) + " has " + b.line.length + " characters, more than the console's " +
+				CONSOLE_MAX + ": put it into your config instead of the console.";
+		});
 		dom.permapWarn.textContent = dups.map(function (d)
 		{
 			return d.key + " is the key of " + d.binds.map(function (b) { return b.who; }).join(" and ") +
 				": only the last of these binds stays. Give each a key of its own.";
-		}).join(" ");
-		dom.permapWarn.hidden = dups.length === 0;
+		}).concat(long).join(" ");
+		dom.permapWarn.hidden = dups.length === 0 && long.length === 0;
 	}
 
 	// The Promod toggles under the filmtweak binds: on / off, key, what it does.
@@ -2420,12 +2538,12 @@
 		}
 		if (values.useTweaks === 1 && values.enable === 0)
 		{
-			list.push(["is-info", "Film off: with r_filmTweakEnable 0 the maps lose their own colour grading too, " +
+			list.push(["is-info", "Film off: with r_filmTweakEnable 0 the maps lose their own color grading too, " +
 				"so they look flatter than stock."]);
 		}
 		if (values.useTweaks === 0)
 		{
-			list.push(["is-info", "Tweaks off: the preview shows each map with its own film colours. Change a " +
+			list.push(["is-info", "Tweaks off: the preview shows each map with its own film colors. Change a " +
 				"value, or switch Use tweaks on, to see yours."]);
 		}
 		dom.warn.textContent = "";
@@ -2442,11 +2560,80 @@
 	ROWS.forEach(function (spec) { BY_DVAR[spec.dvar.toLowerCase()] = spec; });
 
 	// Lines as they come: seta / set / none, quoted or not, decimal commas,
-	// several on a line split by ";", or inside a bind line.
-	var IMPORT_RE = /\b(r_filmTweak(?:Brightness|Contrast|DarkTint|Desaturation|Enable|Invert|LightTint)|r_filmUseTweaks|r_gamma|r_lightTweakSunLight)\b[\s"]+([^";\r\n]*)/gi;
+	// several on a line split by ";", or inside a bind line. Comments are
+	// taken out first, as the game does: // to the end of its command (the next
+	// ; outside quotes), and block comments.
+	var IMPORT_RE = /\b(r_filmTweak(?:Brightness|Contrast|DarkTint|Desaturation|Enable|Invert|LightTint)|r_filmUseTweaks|r_gamma|r_lightTweakSunLight)\b[ \t"]+([^";\r\n]*)/gi;
+
+	function withoutComments(text)
+	{
+		return text.split(/\r\n|\r|\n/).map(function (line)
+		{
+			var out = "";
+			var quotes = 0;
+			var comment = false;
+			for (var i = 0; i < line.length; i++)
+			{
+				var c = line.charAt(i);
+				if (c === '"')
+				{
+					quotes++;
+				}
+				if (c === ";" && quotes % 2 === 0)
+				{
+					comment = false;
+				}
+				else if (!comment && quotes % 2 === 0 && c === "/" && line.charAt(i + 1) === "*")
+				{
+					var end = line.indexOf("*/", i + 2);
+					i = end === -1 ? line.length : end + 1;
+					out += " ";
+					continue;
+				}
+				else if (!comment && quotes % 2 === 0 && c === "/" && line.charAt(i + 1) === "/")
+				{
+					comment = true;
+				}
+				if (!comment)
+				{
+					out += c;
+				}
+			}
+			return out;
+		}).join("\n");
+	}
+
+	// "1 0.9 0.8", "1,0.9,0.8" or with decimal commas "1,1 0,9 0,8"; a fourth
+	// number is left over, as the game reads three (sscanf).
+	function tintParts(raw)
+	{
+		var words = raw.trim().split(/\s+/).filter(Boolean);
+		if (words.length === 1)
+		{
+			words = words[0].split(",").filter(Boolean);
+		}
+		else
+		{
+			words = words.map(function (w) { return w.replace(/,$/, ""); });
+		}
+		return words.slice(0, 3).map(numberOf);
+	}
+
+	// A number as the import takes it: a point or a comma, an exponent too.
+	function numberOf(text)
+	{
+		var t = String(text).trim().replace(/,/g, ".");
+		if (/^[+-]?(\d+(\.\d*)?|\.\d+)[eE][+-]?\d+$/.test(t))
+		{
+			var e = Number(t);
+			return isFinite(e) ? e : null;
+		}
+		return window.Decimal.parse(t);
+	}
 
 	function importText(text)
 	{
+		text = withoutComments(text);
 		var next = {};
 		var found = [];
 		var bad = [];
@@ -2461,7 +2648,7 @@
 			if (m[1].toLowerCase() === "r_lighttweaksunlight")
 			{
 				// 1.2, 0 or the shown map's own value: Promod's three settings
-				var sv = window.Decimal.parse(raw);
+				var sv = numberOf(raw);
 				if (sv === null)
 				{
 					bad.push(SUN_SPEC.dvar);
@@ -2480,8 +2667,7 @@
 			var value = null;
 			if (TINTS[spec.key] === spec)
 			{
-				var parts = raw.replace(/(\d),(?=\d)/g, "$1.").split(/[\s,]+/).filter(Boolean)
-					.map(window.Decimal.parse);
+				var parts = tintParts(raw);
 				if (parts.length === 3 && parts.every(function (x) { return x !== null; }))
 				{
 					value = parts.map(function (x) { return clamp(spec, x); });
@@ -2493,12 +2679,12 @@
 			}
 			else if (BOOLS[spec.key] === spec)
 			{
-				var b = window.Decimal.parse(raw);
+				var b = numberOf(raw);
 				value = b === null ? null : (b !== 0 ? 1 : 0);
 			}
 			else
 			{
-				var n = window.Decimal.parse(raw);
+				var n = numberOf(raw);
 				if (n !== null)
 				{
 					value = clamp(spec, n);
@@ -2525,13 +2711,16 @@
 				"No filmtweak dvars found. Paste lines such as r_filmTweakContrast \"1.8\".", true);
 			return false;
 		}
-		var imported = {};
-		Object.keys(next).forEach(function (key) { imported[key] = true; });
-		switchesOn(next, imported);
-		var off = {};
-		Object.keys(SWITCHES_ON).forEach(function (key) { off[key] = imported[key] === true && next[key] === 0; });
-		setValues(next);
-		showOffHints(off);
+		if (Object.keys(next).length > 0)
+		{
+			var imported = {};
+			Object.keys(next).forEach(function (key) { imported[key] = true; });
+			switchesOn(next, imported);
+			var off = {};
+			Object.keys(SWITCHES_ON).forEach(function (key) { off[key] = imported[key] === true && next[key] === 0; });
+			setValues(next);
+			showOffHints(off);
+		}
 		if (sun !== null)
 		{
 			setSun(sun);
@@ -2672,7 +2861,8 @@
 		var url = String(window.location.href).split("#")[0] + link;
 		copyText(url).then(function ()
 		{
-			setHint("Link copied: it opens this tab with these settings and this map.");
+			setHint("Link copied: it opens this tab with these film values, this map, spot and sunlight " +
+				"(not the per-map setup, keys or names).");
 		}, function ()
 		{
 			setHint("Could not copy — the link is in the address bar now.", true);
@@ -2781,12 +2971,12 @@
 		input.type = "text";
 		input.value = get() || def;
 		input.placeholder = def;
-		input.maxLength = 60;
+		input.maxLength = NAME_MAX;
 		input.spellcheck = false;
 		input.autocomplete = "off";
 		input.setAttribute("aria-label", "Console name of the " + displayName + " bind");
 		input.title = "Shown in the console when the bind runs, as ^8[^9NAME^8]^7: letters, numbers, " +
-			"spaces, _ - . and colour codes ^0 to ^9. Empty: " + def + ".";
+			"spaces, _ - . and color codes ^0 to ^9. Empty: " + def + ".";
 		input.addEventListener("input", function ()
 		{
 			set(input.value);
@@ -2798,7 +2988,7 @@
 			var clean = cleanName(input.value);
 			if (typed !== "" && clean !== typed)
 			{
-				setHint("A bind's name keeps letters, numbers, spaces, _ - . and colour codes ^0 to ^9: " +
+				setHint("A bind's name keeps letters, numbers, spaces, _ - . and color codes ^0 to ^9: " +
 					(clean || def) + ".", true);
 			}
 			input.value = clean || def;
@@ -3306,11 +3496,12 @@
 
 	/* ---------- wiring ---------- */
 
-	// Defaults, limits and the cheat flag from the dvars tab's data.
+	// Defaults, limits and the cheat flag from the dvars tab's data (its few
+	// entries this tab reads: js/cod4/dvars-subset.js).
 	function readDvarData()
 	{
 		var data = {};
-		(window.COD4_DVARS || []).forEach(function (e) { data[e.n.toLowerCase()] = e; });
+		(window.COD4_DVAR_SUBSET || window.COD4_DVARS || []).forEach(function (e) { data[e.n.toLowerCase()] = e; });
 		ROWS.forEach(function (spec)
 		{
 			var e = data[spec.dvar.toLowerCase()];
@@ -3430,12 +3621,14 @@
 			if (!panel.hidden)
 			{
 				start();
+				loadImages();
 				loadCube();
 				schedule();
 			}
 			else
 			{
 				releaseCubes();
+				releaseImages();
 			}
 		});
 		if (!panel.hidden)

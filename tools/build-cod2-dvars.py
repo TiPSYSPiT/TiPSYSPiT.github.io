@@ -3,8 +3,8 @@
     python tools/build-cod2-dvars.py --cod2 C:\\Games\\CoD2 --cod2x C:\\path\\to\\CoD2x --zpam C:\\path\\to\\zpam3
         [--cod2rev C:\\path\\to\\cod2x-server]
 
-The published data was built with:
-    --cod2 C:/Claude/cod2 --cod2x C:/Claude/cod2x --zpam C:/Claude/cod2-zpam3 --cod2rev C:/Claude/cod2x-server
+The published data was built with these folders, side by side:
+    --cod2 cod2 --cod2x cod2x --zpam cod2-zpam3 --cod2rev cod2x-server
 
 Python 3.10+, standard library only (plus cod2_binreg.py next to this file). Writes
 js/cod2/dvars-data.js (or --out): window.COD2_DVARS, one entry per dvar; js/cod2/dvars-proof.json
@@ -76,7 +76,6 @@ import math
 import os
 import re
 import struct
-import sys
 import zipfile
 from collections import OrderedDict
 
@@ -773,6 +772,14 @@ def scan_text(store, source, text, kind, label, cfg_defaults=False):
 
 # Configs the game runs only in special cases (safe mode, first start, the
 # example server configs): a name only they set needs a second proof.
+# Read-only dvars that the command line sets before the game registers them
+# (Com_Init: Com_StartupVariable runs before Com_InitDvars, cod2x-server
+# src/qcommon/common.cpp), so a config cannot change them but the start line can.
+COMMAND_LINE_ROM = {
+    "dedicated": "Registered read-only (DVAR_ROM): a config cannot change it. The start line sets it "
+                 "(+set dedicated 2), which runs before the game registers it.",
+}
+
 EXTRA_CFG = re.compile(r"(?:^|:)(?:configure_mp|safemode_mp|safemode_mp_server|server_\w+)\.cfg$", re.I)
 
 
@@ -816,16 +823,21 @@ def stock_iwds(store, main_dir):
 def cod2x_flag_sets(expr, defines, depth=0):
     """Every flag value the expression can have in a release build, or None.
 
-    A local flag variable may be "cond ? A : B"; both branches count, the
-    condition does not."""
+    A local flag variable may be "cond ? A : B": a condition that is a number
+    or a #define of one (HWID_TESTING 0) picks its branch, any other one
+    counts both."""
     if depth > 4:
         return None
     expr = re.sub(r"\((?:enum\s+)?dvarFlags_e\)", "", expr)
     expr = re.sub(r"DEBUG_RELEASE\(\s*([^,()]+)\s*,\s*([^,()]+)\s*\)", r"\2", expr)   # release build
-    m = re.fullmatch(r"\s*(?:\(?[^?]*\)?)\s*\?\s*([^:]+):\s*(.+)", expr)
+    m = re.fullmatch(r"\s*\(?([^?]*?)\)?\s*\?\s*([^:]+):\s*(.+)", expr)
     if m:
+        cond = m.group(1).strip()
+        value = defines.get(cond, cond).strip() if re.fullmatch(r"\w+", cond) else cond
+        if re.fullmatch(r"\d+", value):
+            return cod2x_flag_sets(m.group(2) if int(value) else m.group(3), defines, depth + 1)
         out = set()
-        for branch in (m.group(1), m.group(2)):
+        for branch in (m.group(2), m.group(3)):
             sub = cod2x_flag_sets(branch, defines, depth + 1)
             if sub is None:
                 return None
@@ -932,6 +944,50 @@ def cod2x_loop_registrations(store, t, defines, label, source):
                 rec.update(min=arg(a[2]), max=arg(a[3]))
             store.add(source, name, proof=ref, **rec)
             count += 1
+    count += cod2x_array_loop_registrations(store, t, defines, label, source)
+    return count
+
+
+def c_array(t, name):
+    """The items of `... name[...] = { a, b, c };` in t, or None."""
+    m = re.search(r"\b" + re.escape(name) + r"\s*\[[^\]]*\]\s*=\s*\{([^{}]*)\}", t)
+    return [v.strip() for v in split_args(m.group(1))] if m else None
+
+
+def cod2x_array_loop_registrations(store, t, defines, label, source):
+    """Dvars registered in a loop over an array of name parts:
+         snprintf(name, sizeof(name), "cg_headName%s", states[i]);
+         cg_headName[i] = Dvar_RegisterInt(name, playerName[i], 0, 2, flags);
+    with states[] = { "Spectator", ... } and the defaults in arrays of their own."""
+    count = 0
+    for m in re.finditer(r'snprintf\(\s*(\w+)\s*,[^";]*"(\w*)%s(\w*)"\s*,\s*(\w+)\[(\w+)\]\s*\)', t):
+        buf, pre, post, parts_name, var = m.groups()
+        parts = c_array(t, parts_name)
+        reg = re.compile(r"\bDvar_Register(Bool|Int|Float|String)\s*\(\s*" + re.escape(buf) + r"\s*,")
+        r = reg.search(t, m.end())
+        nxt = t.find("snprintf(", m.end())
+        if not parts or not r or (nxt != -1 and r.start() > nxt):
+            continue
+        args_text, end = call_args(t, t.index("(", r.start()))
+        a = split_args(args_text)
+        kind = r.group(1).lower()
+        flags, cheat = cod2x_flags(a[-1], defines)
+        ref = ("registration", label, "line %d" % line_of(t, r.start()))
+        names = [p[1:-1] for p in parts if p.startswith('"')]
+        for i, part in enumerate(names):
+            def arg(x):
+                am = re.fullmatch(r"(\w+)\[" + re.escape(var) + r"\]", x.strip())
+                if am:
+                    items = c_array(t, am.group(1))
+                    return cod2x_value(items[i], defines) if items and i < len(items) else None
+                return cod2x_value(x, defines)
+            rec = {"reg": source, "type": kind, "flags": flags, "cheat": cheat, "default": arg(a[1]),
+                   "comment": 'Generated name: "%s" + %s[i]%s, for %s.' % (
+                       pre, parts_name, ' + "%s"' % post if post else "", ", ".join(names))}
+            if kind in ("int", "float") and len(a) == 5:
+                rec.update(min=arg(a[2]), max=arg(a[3]))
+            store.add(source, pre + part + post, proof=ref, **rec)
+            count += 1
     return count
 
 
@@ -1008,6 +1064,17 @@ def cod2x_source(store, root, source="cod2x"):
             elif kind in ("int", "float") and len(a) == 5:
                 rec.update(default=cod2x_value(a[1], defines), min=cod2x_value(a[2], defines),
                            max=cod2x_value(a[3], defines))
+            elif kind in ("vec2", "vec3", "vec4") and len(a) == int(kind[3]) + 4:
+                # (name, x, y[, z[, w]], min, max, flags)
+                n = int(kind[3])
+                v = [cod2x_value(x, defines) for x in a[1:1 + n]]
+                rec.update(default=" ".join(str(x) for x in v) if all(isinstance(x, (int, float)) for x in v) else None,
+                           min=cod2x_value(a[1 + n], defines), max=cod2x_value(a[2 + n], defines))
+            elif kind == "color" and len(a) == 6:
+                # (name, r, g, b, a, flags)
+                v = [cod2x_value(x, defines) for x in a[1:5]]
+                if all(isinstance(x, (int, float)) for x in v):
+                    rec["default"] = " ".join(str(x) for x in v)
             elif kind == "enum" and len(a) == 4:
                 arr = re.search(re.escape(a[1].strip()) + r"\s*\[\s*\]\s*=\s*\{([^}]*)\}", t)
                 if arr:
@@ -1055,6 +1122,8 @@ def zpam_value(tok, kind):
     tok = tok.strip()
     if tok == "undefined" or tok == "":
         return None
+    if tok in ("true", "false"):        # GSC: true is 1, false is 0
+        return 1 if tok == "true" else 0
     m = re.fullmatch(r'"((?:[^"\\]|\\.)*)"', tok)
     if m:
         return m.group(1)
@@ -1409,6 +1478,9 @@ def protection(e, flags, cheat, x_prot, z_prot):
                                                "starts: a config line at game start still sets it, the console "
                                                "cannot change it afterwards.", reg_ref(e, "stock"))
     if flags is not None and flags & 0x40 and not rom_late:
+        if e["name"].lower() in COMMAND_LINE_ROM:
+            return result("Read-only", COMMAND_LINE_ROM[e["name"].lower()],
+                          reg_ref(e, "stock") or reg_ref(e, "cod2x") or reg_ref(e, "cod2rev"))
         return result("Read-only", "Registered read-only (DVAR_ROM): only the game itself sets it.",
                       reg_ref(e, "stock") or reg_ref(e, "cod2x") or reg_ref(e, "cod2rev"))
     if flags is not None and flags & 0x10:
@@ -1448,7 +1520,7 @@ def clean_md(text):
 def readme_descriptions(path):
     """{lowercase name: text} for the dvars a README documents itself.
 
-    Recognised forms (CoD2x and zPAM write them like this):
+    Recognized forms (CoD2x and zPAM write them like this):
       - `name` - text
       - `name 1` - text            (one line per value: "1: text; 2: text")
       - New [client|server] cvar `name` to text / ... via new cvar `name` / ... using new cvar `name`
@@ -1604,7 +1676,8 @@ def build(args):
     extra_only = []
     for key, e in list(store.items.items()):
         pr = e.get("proof", [])
-        if pr and all(p[0] == "config" and EXTRA_CFG.search(p[1]) for p in pr):
+        if pr and all(p[0] == "cvarlist" or (p[0] == "config" and EXTRA_CFG.search(p[1])) for p in pr) \
+                and any(p[0] == "config" for p in pr):
             extra_only.append(e["name"])
             del store.items[key]
     for key, e in sorted(store.items.items()):
