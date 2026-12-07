@@ -41,7 +41,7 @@
 	var escapeHtml = window.UI.escapeHtml;
 	var copyText = window.UI.copyText;
 
-	var TAG_CLASSES = { cheat: "d2-cheat", enforced: "dv-tag dv-tag-enforced", tag: "dv-tag" };
+	var TAG_CLASSES = { cheat: "dt-cheat", enforced: "dv-tag dv-tag-enforced", tag: "dv-tag" };
 	var POP_GAP = 6;
 	var POP_MARGIN = 16;
 	var CHUNK = 200;            // rows laid out at a time
@@ -69,9 +69,9 @@
 	{
 		var shown = showValue(value);
 		// a field no source states: a dash here, left out on a phone
-		return '<td class="' + className + (shown === null ? " d2-blank" : "") + '">' +
-			(shown === null ? '<span class="d2-none">&mdash;</span>'
-				: shown === "" ? '<span class="d2-empty">""</span>' : escapeHtml(shown)) + "</td>";
+		return '<td class="' + className + (shown === null ? " dt-blank" : "") + '">' +
+			(shown === null ? '<span class="dt-none">&mdash;</span>'
+				: shown === "" ? '<span class="dt-empty">""</span>' : escapeHtml(shown)) + "</td>";
 	}
 
 	// What a click on a name copies: seta <name> "<default>", or the name
@@ -135,35 +135,40 @@
 			return document.getElementById(config.prefix + "-" + suffix);
 		}
 
+		// Where another source registers the dvar with a different default or
+		// range: a line for each, "CoD4x: 16, range 1 – 64".
+		function altTexts(entry)
+		{
+			return Object.keys(entry.x || {}).map(function (source)
+			{
+				var alt = entry.x[source];
+				var parts = [];
+				if (alt.default !== undefined)
+				{
+					parts.push(showValue(alt.default));
+				}
+				if (alt.min !== undefined || alt.max !== undefined)
+				{
+					parts.push("range " + (showValue(alt.min) || "?") + " – " + (showValue(alt.max) || "?"));
+				}
+				return config.sources[source] + ": " + parts.join(", ");
+			});
+		}
+
 		function defaultCell(entry)
 		{
-			var html = cell(entry.d, "d2-def");
+			var html = cell(entry.d, "dt-def");
 			var extra = "";
 			if (entry.dn && config.defaultFrom[entry.dn])
 			{
 				// "stock cfg" -> cfg, "stock gsc" -> gsc
-				extra += ' <span class="d2-note" title="' + escapeHtml(config.defaultFrom[entry.dn]) + '">' +
+				extra += ' <span class="dt-note" title="' + escapeHtml(config.defaultFrom[entry.dn]) + '">' +
 					escapeHtml(noteLabel(entry.dn)) + "</span>";
 			}
-			// another source registers it with a different default or range
-			if (entry.x)
+			altTexts(entry).forEach(function (text)
 			{
-				Object.keys(entry.x).forEach(function (source)
-				{
-					var alt = entry.x[source];
-					var parts = [];
-					if (alt.default !== undefined)
-					{
-						parts.push(showValue(alt.default));
-					}
-					if (alt.min !== undefined || alt.max !== undefined)
-					{
-						parts.push("range " + (showValue(alt.min) || "?") + " – " + (showValue(alt.max) || "?"));
-					}
-					extra += '<span class="d2-alt">' + escapeHtml(config.sources[source] + ": " + parts.join(", ")) +
-						"</span>";
-				});
-			}
+				extra += '<span class="dt-alt">' + escapeHtml(text) + "</span>";
+			});
 			return extra === "" ? html : html.replace(/<\/td>$/, extra + "</td>");
 		}
 
@@ -187,33 +192,33 @@
 
 		function rowHtml(entry, index)
 		{
-			var name = '<button class="d2-name" type="button" data-index="' + index + '" title="Copy as config line">' +
+			var name = '<button class="dt-name" type="button" data-index="' + index + '" title="Copy as config line">' +
 				escapeHtml(entry.n) + "</button>" + tagHtml(entry, index);
 
-			var desc = entry.ds ? escapeHtml(entry.ds) : '<span class="d2-none">&mdash;</span>';
+			var desc = entry.ds ? escapeHtml(entry.ds) : '<span class="dt-none">&mdash;</span>';
 			if (entry.dsn)
 			{
-				desc += ' <span class="d2-from">' + escapeHtml(entry.dsn) + "</span>";
+				desc += ' <span class="dt-from">' + escapeHtml(entry.dsn) + "</span>";
 			}
 			if (entry.v && entry.v.length)
 			{
-				desc += '<span class="d2-values">values: ' + entry.v.map(escapeHtml).join(" &middot; ") + "</span>";
+				desc += '<span class="dt-values">values: ' + entry.v.map(escapeHtml).join(" &middot; ") + "</span>";
 			}
 
 			var sources = entry.s.map(function (s)
 			{
-				return '<span class="d2-src d2-src-' + s + '">' + config.sources[s] + "</span>";
+				return '<span class="dt-src dt-src-' + s + '">' + config.sources[s] + "</span>";
 			}).join("");
 
-			return '<tr class="d2-row">' +
-				'<td class="d2-namecell" data-label="Name">' + name + "</td>" +
+			return '<tr class="dt-row">' +
+				'<td class="dt-namecell" data-label="Name">' + name + "</td>" +
 				defaultCell(entry).replace("<td ", '<td data-label="Default" ') +
-				cell(entry.mn, "d2-num").replace("<td ", '<td data-label="Min" ') +
-				cell(entry.mx, "d2-num").replace("<td ", '<td data-label="Max" ') +
-				cell(entry.t, "d2-type").replace("<td ", '<td data-label="Type" ') +
-				'<td class="d2-desc' + (entry.ds || (entry.v && entry.v.length) ? "" : " d2-blank") +
+				cell(entry.mn, "dt-num").replace("<td ", '<td data-label="Min" ') +
+				cell(entry.mx, "dt-num").replace("<td ", '<td data-label="Max" ') +
+				cell(entry.t, "dt-type").replace("<td ", '<td data-label="Type" ') +
+				'<td class="dt-desc' + (entry.ds || (entry.v && entry.v.length) ? "" : " dt-blank") +
 					'" data-label="Description">' + desc + "</td>" +
-				'<td class="d2-sources" data-label="Source">' + sources + "</td>" +
+				'<td class="dt-sources" data-label="Source">' + sources + "</td>" +
 				"</tr>";
 		}
 
@@ -293,21 +298,8 @@
 		{
 			var spec = config.protections[protectionType(entry)];
 			var shown = function (v) { var t = showValue(v); return t === null ? "-" : t === "" ? '""' : t; };
-			var def = [shown(entry.d) + (entry.dn && config.defaultFrom[entry.dn] ? " " + noteLabel(entry.dn) : "")];
-			if (entry.x)
-			{
-				Object.keys(entry.x).forEach(function (source)
-				{
-					var alt = entry.x[source];
-					var parts = [];
-					if (alt.default !== undefined) { parts.push(showValue(alt.default)); }
-					if (alt.min !== undefined || alt.max !== undefined)
-					{
-						parts.push("range " + (showValue(alt.min) || "?") + " – " + (showValue(alt.max) || "?"));
-					}
-					def.push(config.sources[source] + ": " + parts.join(", "));
-				});
-			}
+			var def = [shown(entry.d) + (entry.dn && config.defaultFrom[entry.dn] ? " " + noteLabel(entry.dn) : "")]
+				.concat(altTexts(entry));
 			var desc = [(entry.ds || "-") + (entry.dsn ? " " + entry.dsn : "")];
 			if (entry.v && entry.v.length)
 			{
@@ -360,7 +352,7 @@
 				list.slice(0, SIZERS).forEach(function (pair) { picks[pair[1]] = true; });
 			});
 			var sizer = document.createElement("tbody");
-			sizer.className = "d2-sizer";
+			sizer.className = "dt-sizer";
 			sizer.setAttribute("aria-hidden", "true");
 			sizer.innerHTML = Object.keys(picks).map(function (index)
 			{
@@ -496,7 +488,7 @@
 			}
 			if (sortButton !== null)
 			{
-				sortButton.querySelector(".d2-arrow").textContent = ascending ? "▲" : "▼";
+				sortButton.querySelector(".dt-arrow").textContent = ascending ? "▲" : "▼";
 				sortButton.title = ascending ? "Sorted A to Z; click for Z to A" : "Sorted Z to A; click for A to Z";
 			}
 		}
@@ -518,7 +510,7 @@
 				}
 				return;
 			}
-			var button = event.target.closest ? event.target.closest(".d2-name") : null;
+			var button = event.target.closest ? event.target.closest(".dt-name") : null;
 			if (button === null)
 			{
 				return;
@@ -576,7 +568,7 @@
 
 			// Scrolled near the end of the rows: the next part at once.
 			var sentinel = document.createElement("div");
-			sentinel.className = "d2-sentinel";
+			sentinel.className = "dt-sentinel";
 			sentinel.setAttribute("aria-hidden", "true");
 			body.closest(".dv-list").appendChild(sentinel);
 			if (typeof window.IntersectionObserver === "function")

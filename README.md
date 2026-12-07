@@ -18,8 +18,12 @@ remembered in your browser.
 
 Every tab has a link of its own: `#cod4/minimap-generator`, `#cod2/demos`.
 `#cod2` alone opens the first tab of CoD2; links from before the games existed
-(`#killfeed-colors`) still work and lead to the CoD4 tab. Back and forward move
+(`#killfeed-colors`) still work and lead to the CoD4 tab, and so do a tab's
+earlier names (`#cod2/rcon`, `#cod2/server-config`). Back and forward move
 between the tabs and games you visited.
+
+Pointing at a tab only fetches its scripts; they run when the tab is opened. A
+tab whose scripts could not be loaded says so and offers Retry.
 
 ## CoD4
 
@@ -39,9 +43,13 @@ match servers usually disallow.
   banned word.
 - Flagged lines are highlighted right in the text, with line numbers beside it.
 - Every finding has **Jump to this line** and **Remove this line**.
-- **Load .cfg** opens a local file, **Copy** puts the config on the clipboard,
-  **Download** saves it as `config_mp.cfg`, or under the loaded file's name
-  and in its encoding (Windows-1252 stays Windows-1252).
+- **Load .cfg** opens a local file (Windows-1252, UTF-8 or UTF-16), **Copy**
+  puts the config on the clipboard, **Download** saves it as `config_mp.cfg`,
+  or under the loaded file's name and in its encoding (Windows-1252 stays
+  Windows-1252). Pasted text is saved as Windows-1252, the game's own
+  encoding; the name and encoding go back to that when the text is replaced.
+- Scan is a plain button: the page has nothing that could send the config
+  anywhere, not even when a script failed to load.
 
 ### rcon commands
 
@@ -55,7 +63,9 @@ Everything a `server.cfg` normally sets, grouped by purpose, with a copy button
 per block: identity, slots and passwords, logging, connection limits, anti-cheat,
 voice, downloads, Promod, one block per gametype and the map rotation. Where a
 setting notes a default or range, it is the one the engine registers, with the
-CoD4X value where that differs.
+CoD4X value where that differs (`sv_fps`, the ping limits), and it says where
+stock 1.7 does not take a line at all (`g_antilag`, `sv_cheats`,
+`sv_punkbuster` after the start).
 
 ### dvars
 
@@ -112,7 +122,8 @@ Pick your two team colors and get the config line for them.
 - Color picker, `r g b a` value and hex field per team — change any one and the
   others follow.
 - You can paste the values you already have in your config to see what color
-  they are.
+  they are: the numbers alone, a whole config line (quoted or not) or the bind
+  line this tab writes.
 - A live preview shows how the names look in the killfeed.
 - The result is a bind line that re-applies the colors on every key press, which
   helps on servers that reset them:
@@ -129,10 +140,13 @@ Build your scoreboard and see it before you go in-game.
 
 - Team names, row colors, sizes and the ping display, all in one place.
 - The preview updates as you type and follows the game's own layout rules.
+  Five settings it does not draw are marked "not shown in the preview": the
+  spectator and free-for-all row colors, the font, the scroll step and the
+  rank font scale.
 - A ping ladder shows what every ping range turns into: how many bars and which
   color, for the values you have set.
 - The output comes in three blocks with a copy button each: the `bind TAB` line
-  for the values the mod resets on every team change, the `seta` lines for the
+  for the values the mod resets at every map start, the `seta` lines for the
   board and the ping graph, and the `seta` lines for the team names and colors.
 
 ### minimap generator
@@ -146,7 +160,8 @@ Size the minimap and its icons and see the result on a real map.
 - The preview draws the compass the way the game does: the game's own frame,
   tickertape, icons and minimap textures, each map's corners, north and compass
   range, S&D spawns and bomb sites. Pick a map, a position and the way you
-  face.
+  face. The textures are the game's own, pixel for pixel
+  (`assets/cod4/minimap/<map>.webp`, lossless).
 - The output is one `seta` line per dvar, with a copy button.
 
 ### filmtweaks
@@ -163,7 +178,11 @@ on Backlot, Citystreets, Crash, Crossfire and Strike.
   + / − on the focused picture, Reset view. The view is drawn first and the
   film pass then runs over the finished picture, as in the game, with the
   same shader as the flat preview; without WebGL each spot shows its start
-  view.
+  view. A spot opens with its flat start view; its 360° view (7 to 9 MB) loads
+  once the pointer, a finger or the keyboard reaches the picture, or at once
+  where the picture is shown larger than the start view holds (a large or
+  dense screen). Its faces are decoded by a worker where the browser has one.
+  Every view is drawn at its size on the screen.
 - Before / after shows your settings against the map's own film (its vision
   file, what `r_filmUseTweaks 0` shows), split on the same view; All maps
   shows the chosen spot on all five maps side by side, with the shadows and
@@ -177,16 +196,20 @@ on Backlot, Citystreets, Crash, Crossfire and Strike.
 - Sunlight (`r_lightTweakSunLight`): Promod's three settings, 1.2 (where new
   players start), Stock (the map's own: Backlot 1.3, Citystreets 0.78, Crash
   1.3, Crossfire 1, Strike 1, from Promod's map scripts, the same as each map's
-  worldspawn) and Off. It is cheat protected, reset at every map load and set
+  worldspawn) and Off; the tab starts at 1.2, as a new Promod player does. It is cheat protected, reset at every map load and set
   by Promod at every spawn, so there is no config line and nothing in the
   binds: the tab says how to set it in Promod (Graphics, 1. Lighting, or a key
   bound to `openscriptmenu quickpromodgfx 1`). The preview scales the sun's
   share of the light as the game does (`sunColor × (sunlight − min)`), from a
   second render of every spot without sun (`<map>_<spot>_sunoff.js`, loaded
-  only when the sunlight is not Stock).
+  only when the sunlight is not Stock; a face of a 360° view the sun does not
+  reach is stored once: its entry in the view without sun is the word `same`).
 - Cheat protected and Promod tags on the dvars, a warning when Promod would
-  block a setting, presets (six suggestions, then TiPSY's and four examples
-  that set every dvar, `r_gamma` too; each with a thumbnail on the shown map; a
+  block a setting, presets (six suggestions; four made for seeing enemies,
+  with lifted shadows, full colors and highlights pressed together rather than
+  cut: Clear, Shadow Lift, Cool Shadows and Warm Punch; then TiPSY's and four
+  examples; the last nine set every dvar, `r_gamma` too; each with a thumbnail
+  on the shown map; a
   preset sets all five maps at once), randomize and
   fine-tune, importing pasted lines and a link with the shown film values, map,
   spot and sunlight (not the per-map setup, keys or bind names).
@@ -205,13 +228,42 @@ on Backlot, Citystreets, Crash, Crossfire and Strike.
 - Under the preview, a note that the result looks different from monitor to
   monitor; fine-tune in game.
 - The pictures in `assets/cod4/filmtweaks/` are renders by the CoD4 demo
-  viewer's 3D maps (lightmaps, light grid, sun shadows, fog, sky), before any
-  film pass: `<map>_<spot>.js` the start view (1280×688), `360/<map>_<spot>.js`
-  the six 2048×2048 faces of the 360° view, loaded only when the spot is shown
-  (1024 on a phone) and let go when you leave the tab, as the start views are.
-  The start views of the other maps load when All maps opens.
+  viewer's 3D maps with the settings of a new player on a Promod server
+  (lightmaps and light grid only, no shadow maps; flat normal maps; world
+  decals; no reflections and no highlights; no fog; sky), before any film pass:
+  `<map>_<spot>.js` the start view (1280×688, lossless WebP, exactly the
+  render), `<map>_spots.js` small copies of a map's five start views for the
+  spot buttons (192×104, lossless), `360/<map>_<spot>.js` the six 2048×2048
+  faces of the 360° view (AVIF 4:4:4; 1024 on a phone), loaded only when it is
+  wanted and let go when you leave the tab, as the start views are. A start
+  view loads when its spot is shown; those of the other maps when All maps
+  opens. A browser without AVIF shows the start views only.
   The spawns are the S&D spawn point nearest the spawns' middle; A, B and mid
   are where the players of a recorded match stood most often there.
+- The pictures follow Promod's client settings (`promod/client.gsc`:
+  `sm_enable 0`, `r_fog 0`, `r_specularColorScale 0`, `r_lodBias* -1000`,
+  `r_normalMap` Flat for a player who never switched it in Promod's menu) and
+  the game's default for the decals, which Promod leaves alone
+  (`r_drawDecals 1`). Reflections are off (`r_specular 0`): Promod leaves
+  that to the player, and its `r_specularColorScale 0` takes the highlights
+  either way. They are renders of the demo viewer, not of the game: its
+  textures are at most 1024 px, and decals are as the viewer draws them. Sunlight 1.2 is mixed in the page from the pictures
+  with and without sun, not rendered.
+- The pictures are made in two steps. `tools/filmtweaks-capture/` takes them:
+  `serve.py` serves the CoD4 demo viewer, `capture.py` starts headless Chrome,
+  loads a demo of the map, hides players, effects and overlays
+  (`spots-page.js`), puts the view into the Promod client state
+  (`--state promod`, the default, with `--specular off`; `--state old` gives
+  the pictures shipped before, with the sun's shadow map and without decals)
+  and saves, per spot, six 2048×2048 cube faces and the
+  1280×688 start view as PNG, once with the map's sun and once with the sun's
+  term at 0; `spots.json` holds where each picture is taken.
+  `tools/build-filmtweaks.py` (Pillow, and Node.js with sharp for AVIF) turns
+  that capture folder into the scripts the page loads. A face is never worse
+  than the WebP quality 95 it replaced: the build measures both against the
+  capture and raises that face's quality, up to lossless WebP, until it is
+  not. Lossless outputs are decoded and compared with the capture during the
+  build.
 
 ### demo viewer
 
@@ -229,7 +281,7 @@ config line and the console command, with a copy button on each.
 ## CoD2
 
 The tabs, in order: chat generator, config checker, demo viewer, dvars, maps,
-name generator, rcon, server config, FAQ. Everything comes from the CoD2 1.3 game,
+name generator, rcon commands, server configuration, FAQ. Everything comes from the CoD2 1.3 game,
 CoD2x and zPAM themselves; nothing from CoD4.
 
 ### name generator
@@ -239,7 +291,8 @@ the game draws it, in CoD2's own font with its drop shadow; copy the
 `seta name "…"` line.
 
 - One button per color, `^1`–`^9`: it inserts the code at the cursor or colors
-  the selection. `^8` and `^9` are the team colors (allies, axis) and change per
+  the selection, replacing codes it makes pointless and never repeating the
+  color already in effect; Remove colors takes out nested codes too. `^8` and `^9` are the team colors (allies, axis) and change per
   map; pick the allies side to see theirs. Random colors per letter or word,
   and presets to start from.
 - The preview and the command show the name as a stock 1.3 server stores it:
@@ -258,14 +311,16 @@ the game draws it, in CoD2's own font with its drop shadow; copy the
 Colored `say` / `say_team` messages as binds, previewed the way the chat shows
 them.
 
-- One row per message: bind key (checked against the game's key names, empty
-  for a plain chat line), `say` or `say_team`, the text with its byte counter.
+- One row per message: bind key (checked against the game's key names; a
+  character outside ASCII is refused, with the key's name; empty for a plain
+  chat line), `say` or `say_team`, the text with its byte counter.
   The palette and the random colors work on the message being edited; the
   output is one `bind F5 "say …"` line per message.
 - The preview is the chat line the others see, in the game's font: the name in
   the team color, `(Dead)` and `(Allies)` / `(Axis)` where they apply, the text
   white for `say` and cyan for `say_team`, wrapped after 90 characters like the
-  game does.
+  game does. The name follows the name generator's rules (31 bytes, an empty
+  one is `UnnamedPlayer`); the preview shows at most 60 lines.
 - `"` and `;` are left out (they would end the bind or the command), `//` or
   `/*` ends the message (a comment), `%` becomes `.`, spaces in a row become
   one, and the server keeps at most 149 bytes; each comes with a warning.
@@ -280,7 +335,11 @@ the game does with every line.
   rejects (out of range, not a number, not one of the choices), read-only and
   write-protected dvars, cheat protected ones (orange: no effect without
   `sv_cheats 1`), what zPAM and CoD2x set or lock, duplicates (only values the
-  game takes count) and latched dvars that change after a restart.
+  game takes count) and latched dvars that change after a restart. Info, not
+  a problem: a value only stock or only CoD2x takes (`cl_maxpackets 125`,
+  `snaps 40`), with the build that takes it, and the locked lines the game
+  writes into a config itself (`cl_punkbuster`); neither is commented out. A
+  number followed by other text gets a note with what the game reads.
 - A summary with a count per kind that filters the list, a search, the line
   number of each finding to jump to it.
 - The config with the problem lines commented out (`// [reason]`), to copy or
@@ -289,7 +348,7 @@ the game does with every line.
   values, splits a line), the commands are every command the game registers
   (`js/cod2/config-data.js`, built by `tools/build-cod2-config.py`).
 
-### server config
+### server configuration
 
 A form that writes a `server.cfg` for a zPAM server, with comments.
 
@@ -300,8 +359,11 @@ A form that writes a `server.cfg` for a zPAM server, with comments.
   range or something that is not a number is marked and warned about while
   typing, and set to the nearest allowed value (or the last good one) when the
   field is left. `;` and `\` are left out of server info values such as
-  `sv_hostname`, which the game drops anyway (`Info_SetValueForKey`).
-  `sv_hideServerIp` only works with the CoD2x 1.4.6.9 test build.
+  `sv_hostname`, which the game drops anyway (`Info_SetValueForKey`). A `"`
+  or a `\` at the end of any text value (the passwords too) is left out with a
+  warning: it would end the line's quotes early or keep them open.
+  `sv_hideServerIp` exists only in CoD2x test builds (1.4.6.9 and later).
+  The match settings typed for `pub` stay when the gametype changes.
 - `pam_mode` from gametype, mode, score and options, with what each part means
   and the list of settings it sets at every map start, read from zPAM's rules
   files; fields the mode overwrites are marked. For `pub` the match settings of
@@ -323,7 +385,9 @@ search by name, internal name or zPAM version.
   `/rcon map` command (and the zPAM `_fix` version's), the map from above (a
   top-down render, and zPAM's radar where it has one) and what zPAM changes:
   the `_fix` version it switches to, the kill triggers it can remove, British
-  instead of Russians.
+  instead of Russians. The loading screen is the game's own 1024×1024 picture,
+  shown 4:3 as the game stretches it. The detail and the board close when
+  another tab or game opens.
 - **Tactics** in the detail view opens a board for planning and presenting an
   S&D round, e.g. while screen sharing in a voice chat.
   - Each side has a rail at its edge, Allies left and Axis right, with its
@@ -354,11 +418,14 @@ search by name, internal name or zPAM version.
     scale bar shows game units.
   - Keyboard: 1–9 tools, Shift+1–5 a player at the pointer, Tab switches the
     side, ? lists all keys. A short hint on the first open of each page load.
-  - PNG: the current view (shown sides, spawns, sites, legend, scale), e.g.
+  - PNG: the current view (shown sides, spawns, sites, legend, scale) at the
+    map picture's own size (2048×2048 from above, 1024×1024 on a radar), e.g.
     `mp_toujane_tactics_phase1.png`, or every step of Play. Nothing is saved:
     the drawing is gone when the board closes. Mouse, pen and touch; on a phone
     the map is on top with the Allies panel left and the Axis panel right below
-    it (`js/cod2/tactics.js`).
+    it (`js/cod2/tactics.js`). On touch a phase is moved by dragging its
+    number. Tab stays inside the board, keys do nothing while something is
+    dragged, and players do not glide when the system asks for reduced motion.
 - `tools/build-cod2-tactics.py` builds `js/cod2/tactics-data.js` from the map
   files: the S&D spawns (`mp_sd_spawn_attacker` / `_defender`: position and
   facing) and bomb sites (`bombzone` with `script_label` A / B: position and
@@ -367,11 +434,14 @@ search by name, internal name or zPAM version.
   `.radar` files (CoD2x `radar.cpp`).
 - `tools/build-cod2-maps.py` (needs Pillow) builds `js/cod2/maps-data.js` and
   the images in `assets/cod2/maps/`: the loading screens from the game's
-  `.iwi` files, zPAM's radar images, and the top-down renders of the CoD2 demo
-  viewer's map export, with the world area each covers. It reads the sides from
+  `.iwi` files (1024×1024, lossless; the cards' small ones 480×360), zPAM's
+  radar images (1024×1024, lossless), and the top-down renders of the CoD2 demo
+  viewer's map export (a 1024×1024 copy for the tab), with the world area each
+  covers. It reads the sides from
   each map's script. For the tactics board it also writes one script per map
   in `js/cod2/maps/` with the images as data URLs (a canvas that draws an
-  image loaded from `file://` can not be exported, one from a data URL can),
+  image loaded from `file://` can not be exported, one from a data URL can):
+  the top-down render as the export's own 2048×2048 file, byte for byte,
   and `js/cod2/grenades-data.js`: each nation's frag and smoke grenade with its
   English name, radius and HUD icon, from the game's weapon files.
 
@@ -444,7 +514,7 @@ write-protected).
   script. To keep the file small, each protection reason is written once and
   the entries point to it.
 
-### rcon
+### rcon commands
 
 An rcon reference for stock CoD2 1.3, CoD2x and zPAM, built like the CoD4 one:
 a copy button on every command, which copies it as `/rcon <command>`, with
@@ -486,14 +556,27 @@ setting does not stick, and how to set up a zPAM server.
    aria-labelledby="tab-..." tabindex="0" hidden>`).
 2. Add an entry to the game's `tabs` in `js/<game>/game.js`: tab id, panel id, label,
    the slug for its link and, if it has any, its `scripts` in the order they run
-   (shared helpers and data files first).
+   (shared helpers and data files first). A style sheet of the tool's own can
+   be listed there too (`css/<tool>.css`, first): it loads with the scripts.
 3. Put the tool's script in `js/<game>/`. It is loaded the first time its tab
-   is shown (or its tab button is pointed at), not with the page, so a visit
-   only downloads the open tab's scripts.
+   is shown (fetched already when its tab button is pointed at), not with the
+   page, so a visit only downloads the open tab's scripts.
 
 The game switcher, the tab bars and the links are built from the `game.js` files;
 a new game is one more folder `js/<game>/` with its `game.js`, loaded after
 `js/shared/games.js`, and its icons in `assets/<game>/icons/`.
+
+## Deploying
+
+- Set a new value in `js/shared/version.js` and the same one on the `?v=` of
+  the script and style tags in `index.html` whenever the site goes out with
+  changes. Every script and style sheet is then asked for under the new
+  version, so no browser mixes the new page with files it kept from the last
+  one. The pictures in `assets/` are not versioned.
+- `index.html` carries a Content-Security-Policy: scripts, styles and
+  connections only from the site itself, pictures also from `data:` and
+  `blob:`, a worker from `blob:` (the filmtweaks tab's decoder), no forms.
+  A tool that needs more has to say so there.
 
 ## Files
 
@@ -508,37 +591,45 @@ have run, the tab's content and the footer stay invisible, so nothing jumps.
 ```
 index.html              the page
 css/style.css           styling, light and dark
+css/filmtweaks.css      the filmtweaks tab's styles, loaded with the tab
+css/tactics.css         the CoD2 tactics board's styles, loaded with the board
+js/shared/version.js    the site's version, added to every script and style address
 js/shared/games.js      the list of games, filled by each js/<game>/game.js
 js/shared/tabs.js       builds the game switcher and tab bars, handles the links,
                         loads a tab's scripts when it is first shown
-js/shared/loader.js     loads scripts on demand, in order, as plain <script> tags
+js/shared/loader.js     loads scripts and style sheets on demand, in order, as plain
+                        <script> / <link> tags; fetches ahead without running
 js/shared/tablayout.js  the tab bar's column or row, applied before the page is drawn
 js/shared/decimal.js    number fields: decimal point, limits, - and + buttons
-js/shared/ui.js         small helpers every tool uses: copy to clipboard, the status
-                        line, building elements, escaping HTML
+js/shared/ui.js         small helpers every tool uses: copy to clipboard and copy
+                        buttons, the status line, building elements, escaping
+                        HTML, saving a file, reading a config file, color values
 js/shared/dvar-table.js the table of a dvars tab, set up by js/<game>/dvars.js; it
                         adds the rows a part at a time, with the column widths
                         of all of them
 js/cod4/game.js         CoD4 and its tabs
-js/cod4/                one script per tab: checkcfg.js, rcon.js, serverconfig.js,
+js/cod4/                one script per tab: configcheck.js, rcon.js, serverconfig.js,
                         dvars.js, killfeed.js, scoreboard.js, minimap.js,
                         filmtweaks.js, faq.js
 js/cod4/filmtweaks-360.js
                         the 360° view of the filmtweaks tab (WebGL cube faces)
 js/cod4/dvars-data.js   the dvar list (dvars-proof.json: its proofs, not loaded)
-js/cod4/dvars-subset.js the few entries of that list the filmtweaks and minimap
-                        tabs read, built with it, so they load 1 KB, not 300
+js/cod4/dvars-subset.js the few entries of that list the filmtweaks, minimap and
+                        scoreboard tabs read, built with it, so they load 3 KB,
+                        not 300
 js/cod4/killfeed-icons.js
-                        the killfeed icons as data URLs, so they can be measured
-                        from disk too
-js/cod4/minimap/        minimap data: maps.js and icons.js, and one script per map
-                        with its texture, loaded when that map is picked (Backlot
-                        X uses Backlot's: the same texture, "imageFrom" in maps.js)
+                        the nine killfeed icons the preview shows, as data URLs,
+                        so they can be measured from disk too
+js/cod4/minimap/        minimap data: maps.js and icons.js; each map's texture is
+                        a file in assets/cod4/minimap/, loaded when that map is
+                        picked (Backlot X uses Backlot's: the same texture,
+                        "imageFrom" in maps.js)
 js/cod2/game.js         CoD2 and its tabs
-js/cod2/ui.js           the copy buttons of the CoD2 tabs
+js/cod2/ui.js           the copy buttons of the CoD2 tabs, and what several of them
+                        share: saving a file, bind key names, a dvar's limits
 js/cod2/dvars.js        the dvars tab
 js/cod2/dvars-data.js   the dvar list (dvars-proof.json: its proofs, not loaded)
-js/cod2/rcon.js         the rcon tab
+js/cod2/rcon.js         the rcon commands tab
 js/cod2/rcon-data.js    the rcon commands, with their proofs
 js/cod2/text.js         colored text in the game's font, the color palette and the
                         editing helpers, shared by the name and chat generators
@@ -548,7 +639,7 @@ js/cod2/name-data.js    colors, team colors, name and chat rules, key names and 
                         game font
 js/cod2/configcheck.js  the config checker
 js/cod2/config-data.js  every console command of the game and CoD2x
-js/cod2/serverconfig.js the server config
+js/cod2/serverconfig.js the server configuration
 js/cod2/server-data.js  what each zPAM pam_mode sets, zPAM's example values
 js/cod2/maps.js         the maps tab
 js/cod2/maps-data.js    the stock maps and what zPAM changes on them
@@ -557,24 +648,31 @@ js/cod2/tactics.js      the tactics board of the maps tab; it and its data load 
 js/cod2/tactics-data.js the S&D spawns and bomb sites of each map, for the board
 js/cod2/grenades-data.js
                         each nation's grenades and HUD icons, for the board
-js/cod2/maps/           one script per map with its overhead images for the board,
-                        loaded when the board opens that map
+js/cod2/maps/           one script per map with its overhead images for the board
+                        (2048×2048 from above, 1024×1024 radar), loaded when the
+                        board opens that map
 assets/cod4/            icons/cod4.png (browser tab and game switcher, from the
                         CoD4 demo viewer),
-                        scoreboard/preview-bg.png (loaded with the scoreboard tab),
+                        scoreboard/preview-bg.webp (loaded with the scoreboard tab),
+                        minimap/: each map's minimap texture, lossless,
                         filmtweaks/: per spot (5 maps × 5 spots) its start view,
                         <map>_<spot>.js, and the same view without sun,
-                        <map>_<spot>_sunoff.js; filmtweaks/360/: the 360° views,
-                        with and without sun; each loaded only when it is shown
+                        <map>_<spot>_sunoff.js; per map the spot buttons' small
+                        copies, <map>_spots.js; filmtweaks/360/: the 360° views,
+                        with and without sun; each loaded only when it is wanted
 assets/cod2/            icons/cod2.png (from the CoD2 demo viewer),
                         maps/: loading screens, top-down renders and zPAM radars
 LICENSE                 the license
 tools/                  build-cod4-dvars.py (with cod4_winexe.py) rebuilds
                         js/cod4/dvars-data.js and dvars-subset.js from CoD4,
                         CoD4x and Promod;
-                        build-minimap.py rebuilds
-                        js/cod4/minimap/ from a CoD4 install and cod4-ff (needs
-                        Pillow). For CoD2, from CoD2, CoD2x and zPAM:
+                        build-minimap.py rebuilds js/cod4/minimap/ (maps.js,
+                        icons.js) and assets/cod4/minimap/ from a CoD4 install
+                        and cod4-ff (needs Pillow);
+                        build-filmtweaks.py (with build-filmtweaks-avif.js)
+                        rebuilds assets/cod4/filmtweaks/ from the captures that
+                        filmtweaks-capture/ takes (see filmtweaks above).
+                        For CoD2, from CoD2, CoD2x and zPAM:
                         build-cod2-dvars.py (with cod2_binreg.py), build-cod2-rcon.py,
                         build-cod2-names.py, build-cod2-config.py,
                         build-cod2-server.py, build-cod2-maps.py (needs
@@ -596,10 +694,15 @@ python tools/build-cod2-tactics.py --cod2 <CoD2> --zpam <zpam3> --cod2demo <cod2
 ```
 
 `js/cod4/killfeed-icons.js` is built by `embed-icons.pl`, which is kept outside this
-repository.
+repository; the file here is cut down by hand to the nine icons the preview
+shows (a rerun of the script brings all 26 back).
 
 ## Credits
 
 - © 2013, A dude on Tek-9.org — original config checker
 - © 2013–2021, [jNizM](https://github.com/jNizM)
 - © 2021–2026, [TiPSY](https://github.com/TiPSYSPiT)
+
+The license covers the code and the texts. The game's own textures, icons,
+fonts, loading screens and the renders of its maps are Activision's and
+Infinity Ward's and are not part of it.

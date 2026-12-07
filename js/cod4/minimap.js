@@ -9,11 +9,14 @@
  * same fading of far icons. Everything is in the game's 640x480 virtual
  * screen units, so the sizes compare one to one with what the dvars say.
  *
- * Images and map data come from tools/build-minimap.py:
- *   js/cod4/minimap/icons.js  window.MINIMAP_ICONS (frame, tickertape, icons)
- *   js/cod4/minimap/maps.js   window.MINIMAP_MAPS  (corners, north, range, spawns)
- *   js/cod4/minimap/<map>.js  window.MINIMAP_IMAGES[<map>], loaded on demand
- * All are plain scripts holding data URLs, so the preview works from disk too.
+ * Images and map data:
+ *   js/cod4/minimap/icons.js        window.MINIMAP_ICONS (frame, tickertape, icons)
+ *   js/cod4/minimap/maps.js         window.MINIMAP_MAPS  (corners, north, range, spawns)
+ *   assets/cod4/minimap/<map>.webp  the map's minimap texture, loaded when the
+ *                                   map is picked
+ * The first two are plain scripts (tools/build-minimap.py), the icons as data
+ * URLs. The textures are image files: the canvas only shows them and is never
+ * read back, so the preview works from disk too.
  */
 (function ()
 {
@@ -29,15 +32,18 @@
 	// The dvars that change how the multiplayer compass looks and that a
 	// player can set. Defaults and limits are the ones iw3mp.exe registers
 	// (CG_CompassRegisterDvars); Infinity where the engine has no upper limit.
+	// They are read from the dvars tab's data when the tab starts (see
+	// engineData()); the ones written here stand in if it is missing.
 	// One exception: compassSize 0 is allowed by the engine but stops the
 	// game with "Compass ownerdraw had width or height of 0", so it starts
-	// above 0. step is what the - and + buttons add.
+	// above 0 (ownMin: its min is not the engine's). step is what the - and
+	// + buttons add.
 	//
 	// Width and height of an icon always get the same value: Promod refuses
 	// to play with the two different.
 	//
 	// Whether a dvar is cheat protected (registered with 0x80, needs sv_cheats
-	// 1) comes from the dvars tab's data, window.COD4_DVAR_SUBSET: see cheatFlags().
+	// 1) comes from the dvars tab's data too, window.COD4_DVAR_SUBSET.
 	//
 	// Left out on purpose: compassObjectiveArrow*, compassMinRadius,
 	// compassMinRange and compassObjectiveDrawLines are registered in
@@ -46,7 +52,7 @@
 		"screen is blocked with a warning.";
 
 	var OPTIONS = [
-		{ key: "size", dvars: ["compassSize"], def: 1, min: 0.01, max: Infinity, step: 0.01, label: "Size",
+		{ key: "size", dvars: ["compassSize"], def: 1, min: 0.01, ownMin: true, max: Infinity, step: 0.01, label: "Size",
 			desc: "Scales the whole compass: the map, its frame and every icon on it." },
 		{ key: "player", dvars: ["compassPlayerWidth", "compassPlayerHeight"], def: 18.75, min: 0, max: Infinity,
 			step: 0.01, label: "Player icon size", info: PROMOD_EQUAL,
@@ -174,19 +180,39 @@
 		return tip;
 	}
 
-	// An option is cheat protected when one of its dvars is registered with
-	// the cheat flag, as the dvars tab's data says (its few entries this tab
-	// reads: js/cod4/dvars-subset.js).
-	function cheatFlags()
+	// What the dvars tab's data says about each option's dvars (its few
+	// entries this tab reads: js/cod4/dvars-subset.js). An option is cheat
+	// protected when one of its dvars is registered with the cheat flag; its
+	// default and limits are those of its dvar (of the width, where it sets
+	// width and height).
+	function engineData()
 	{
-		var cheat = {};
-		(window.COD4_DVAR_SUBSET || window.COD4_DVARS || []).forEach(function (e)
+		var engine = window.UI.byName(window.COD4_DVAR_SUBSET || window.COD4_DVARS);
+		SPECS.forEach(function (spec)
 		{
-			cheat[e.n.toLowerCase()] = e.c === true;
-		});
-		OPTIONS.concat(ADVANCED).forEach(function (spec)
-		{
-			spec.cheat = spec.dvars.some(function (name) { return cheat[name.toLowerCase()] === true; });
+			spec.cheat = spec.dvars.some(function (name)
+			{
+				var entry = engine(name);
+				return entry !== null && entry.c === true;
+			});
+
+			var e = engine(spec.dvars[0]);
+			if (e === null)
+			{
+				return;
+			}
+			if (typeof e.d === "number")
+			{
+				spec.def = e.d;
+			}
+			if (!spec.bool)
+			{
+				spec.max = window.UI.limit(e.mx, spec.max);
+				if (!spec.ownMin)
+				{
+					spec.min = window.UI.limit(e.mn, spec.min);
+				}
+			}
 		});
 	}
 
@@ -786,15 +812,16 @@
 
 	function draw(now)
 	{
+		// nothing to draw, or nothing to draw on (the tab is hidden)
 		if (canvas === null || currentMap === null || scene === null)
 		{
-			return 1;
+			return null;
 		}
 
 		var cssW = canvas.clientWidth;
 		if (cssW === 0)
 		{
-			return 1;
+			return null;
 		}
 		var view = viewSize();
 		var cssH = cssW * view.h / view.w;
@@ -875,12 +902,14 @@
 		return fade;
 	}
 
-	// One frame now, and more only while hud_fade_compass is fading it.
+	// One frame now, and more only while hud_fade_compass is fading it. A
+	// frame that could not be drawn (the tab is hidden, the canvas has no
+	// size) asks for no other: showing the tab draws again.
 	function render()
 	{
 		window.cancelAnimationFrame(fadeFrame);
 		var fade = draw(Date.now());
-		if (values.fade > 0 && fade > 0)
+		if (fade !== null && values.fade > 0 && fade > 0)
 		{
 			fadeFrame = window.requestAnimationFrame(render);
 		}
@@ -947,14 +976,18 @@
 		}));
 	}
 
-	// The script with a map's texture: its own, or the map's it shares it
-	// with (imageFrom, see tools/build-minimap.py).
+	// The file with a map's texture: its own, or the map's it shares it
+	// with (imageFrom in maps.js: Backlot X uses Backlot's).
+	var TEXTURE_PATH = "assets/cod4/minimap/";
+
 	function textureOf(map)
 	{
 		return map.imageFrom || map.id;
 	}
 
-	// A <script> per map, not fetch(): that also works from disk.
+	// An image file per map, not fetch(): that also works from disk. A file
+	// that is missing or no picture leaves the map without its texture, and
+	// the status line says so.
 	function loadMapImage(map)
 	{
 		var file = textureOf(map);
@@ -965,13 +998,18 @@
 		mapLoading[file] = true;
 		var round = mapRound;
 
-		var finish = function ()
+		var finish = function (img)
 		{
+			// (asked for before the tab was left: not wanted any more)
 			if (round !== mapRound)
 			{
 				return;
 			}
 			mapLoading[file] = false;
+			if (img)
+			{
+				mapImages[file] = img;
+			}
 			// (also when the map shown now shares this texture)
 			if (currentMap !== null && textureOf(currentMap) === file)
 			{
@@ -979,36 +1017,7 @@
 			}
 		};
 
-		var script = document.createElement("script");
-		script.src = "js/cod4/minimap/" + file + ".js";
-		script.onload = function ()
-		{
-			var url = window.MINIMAP_IMAGES && window.MINIMAP_IMAGES[file];
-			script.parentNode.removeChild(script);
-			if (window.MINIMAP_IMAGES)
-			{
-				delete window.MINIMAP_IMAGES[file];      // (the image holds it now)
-			}
-			if (!url)
-			{
-				finish();
-				return;
-			}
-			decode(url).then(function (img)
-			{
-				if (round === mapRound)
-				{
-					mapImages[file] = img;
-				}
-				finish();
-			}, finish);
-		};
-		script.onerror = function ()
-		{
-			script.parentNode.removeChild(script);
-			finish();
-		};
-		document.head.appendChild(script);
+		decode(TEXTURE_PATH + file + ".webp").then(finish, function () { finish(null); });
 		updateStatus();
 	}
 
@@ -1104,7 +1113,7 @@
 		facingInput = document.getElementById("mm-facing");
 		facingOut = document.getElementById("mm-facing-out");
 
-		cheatFlags();
+		engineData();
 		OPTIONS.forEach(function (opt) { optionsBox.appendChild(makeOptionRow(opt)); });
 		ADVANCED.forEach(function (opt) { advancedBox.appendChild(makeOptionRow(opt)); });
 		resetOptions();
@@ -1161,27 +1170,29 @@
 			new window.ResizeObserver(function () { render(); }).observe(stage);
 		}
 
-		var tab = document.getElementById("tab-mm");
-		var list = tab !== null ? tab.parentNode : null;
-		if (list !== null)
+		// Shown: start, or load again what was let go, and draw. Hidden, by
+		// another tab or by the other game (the event reaches the document
+		// from either game's tab bar): stop drawing and let the textures go.
+		var wasShown = !panel.hidden;
+		document.addEventListener("tabchange", function ()
 		{
-			list.addEventListener("tabchange", function ()
+			if (!panel.hidden)
 			{
-				if (!panel.hidden)
+				wasShown = true;
+				start();
+				if (currentMap !== null)
 				{
-					start();
-					if (currentMap !== null)
-					{
-						loadMapImage(currentMap);
-					}
-					render();
+					loadMapImage(currentMap);
 				}
-				else
-				{
-					releaseMaps();
-				}
-			});
-		}
+				render();
+			}
+			else if (wasShown)
+			{
+				wasShown = false;
+				window.cancelAnimationFrame(fadeFrame);
+				releaseMaps();
+			}
+		});
 		if (!panel.hidden)
 		{
 			start();

@@ -12,10 +12,7 @@
 	"use strict";
 
 	var el = window.UI.el;
-	var copyText = window.UI.copyText;
 	var setHint = function () {};
-
-	var COPIED_RESET_MS = 1500;
 
 	var GROUPS = [
 		{
@@ -156,20 +153,7 @@
 			return;
 		}
 
-		var command = button.getAttribute("data-command");
-
-		copyText(command).then(function ()
-		{
-			window.clearTimeout(button.resetTimer);
-			button.textContent = "Copied";
-			button.classList.add("is-copied");
-
-			button.resetTimer = window.setTimeout(function ()
-			{
-				button.textContent = "Copy";
-				button.classList.remove("is-copied");
-			}, COPIED_RESET_MS);
-		}, function ()
+		window.UI.copyButton(button, button.getAttribute("data-command"), function ()
 		{
 			setHint("Could not copy \u2014 select the command and copy manually.", true);
 		});

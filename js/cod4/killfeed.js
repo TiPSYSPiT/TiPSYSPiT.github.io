@@ -14,6 +14,10 @@
 	"use strict";
 
 	var copyText = window.UI.copyText;
+	var formatChannel = window.UI.formatNumber;     // "0.502" rather than "0.502000", a plain "1"
+	var toHex = window.UI.toHex;
+	var hexToRgb = window.UI.hexToRgb;
+	var cssColor = window.UI.cssColor;
 	var setHint = function () {};
 
 	// Each row shows a short label but always emits the full DVAR name, which
@@ -35,33 +39,15 @@
 	// sit well above it.
 	var ALPHA_THRESHOLD = 4;
 
-	// Promod X weapons (weapons/mp, silencer variants share the icon) and the
-	// icon showing the killIcon each weapon file names. The icon keys follow
-	// the icon names without the hud_icon_ prefix; where they differ, the icon
+	// The weapons of the preview's kills (Promod X, weapons/mp) and the icon
+	// showing the killIcon each weapon file names. The icon keys follow the
+	// icon names without the hud_icon_ prefix; where they differ, the icon
 	// name is noted.
 	var WEAPONS = {
-		ak47_mp: { name: "AK-47", icon: "ak47" },
-		ak74u_mp: { name: "AK-74u", icon: "akd74u" },                // hud_icon_ak74u
-		beretta_mp: { name: "M9 Beretta", icon: "m9beretta" },
-		colt45_mp: { name: "M1911 .45", icon: "colt45" },            // hud_icon_colt_45
 		deserteagle_mp: { name: "Desert Eagle", icon: "desert_eagle" },
-		deserteaglegold_mp: { name: "Gold Desert Eagle", icon: "desert_eagle" },
-		g3_mp: { name: "G3", icon: "g3" },
-		g36c_mp: { name: "G36C", icon: "g36c_mp" },
-		m1014_mp: { name: "M1014", icon: "benelli_m4" },
-		m14_mp: { name: "M14", icon: "m14" },
-		m16_mp: { name: "M16A4", icon: "m16a4" },                     // hud_icon_m16a4_grenade
 		m4_mp: { name: "M4 Carbine", icon: "m4carbine" },
 		m40a3_mp: { name: "M40A3", icon: "m40a3" },
-		mp44_mp: { name: "MP44", icon: "mp44" },
-		mp5_mp: { name: "MP5", icon: "mp5" },
-		remington700_mp: { name: "R700", icon: "remington_700" },    // hud_icon_remington700
-		usp_mp: { name: "USP .45", icon: "usp_45" },
-		uzi_mp: { name: "Mini-Uzi", icon: "mini_uzi" },
-		winchester1200_mp: { name: "W1200", icon: "winchester1200" }, // hud_icon_winchester_1200
-		frag_grenade_mp: { name: "Frag grenade", icon: "grenade" },  // hud_us_grenade
-		smoke_grenade_mp: { name: "Smoke grenade", icon: "grenade" }
-		// flash_grenade_mp has an empty killIcon: a flashbang cannot kill
+		frag_grenade_mp: { name: "Frag grenade", icon: "grenade" }   // hud_us_grenade
 	};
 
 	// Killfeed icons that belong to a way of dying rather than to a weapon.
@@ -73,11 +59,13 @@
 		suicide: { name: "suicide", icon: "suicide" }
 	};
 
-	// Sample kills for the preview, enough for the highest line count. Each kill
-	// is scored by one team against the other, so both colors show up in both
-	// positions. A fall or a suicide has no attacker, as in the game.
+	// Sample kills for the preview, one for each line of the highest line
+	// count. Each kill is scored by one team against the other, so both colors
+	// show up in both positions. A headshot shows the headshot icon in place
+	// of the weapon's, not next to it; a fall or a suicide has no attacker, as
+	// in the game.
 	var PREVIEW_ROWS = [
-		{ attacker: "alpha", victim: "bravo", team: 0, weapon: "ak47_mp", headshot: true },
+		{ attacker: "alpha", victim: "bravo", team: 0, kind: "headshot" },
 		{ attacker: "charlie", victim: "delta", team: 1, weapon: "m4_mp" },
 		{ attacker: "echo", victim: "foxtrot", team: 0, weapon: "m40a3_mp" },
 		{ attacker: "golf", victim: "hotel", team: 1, weapon: "deserteagle_mp" },
@@ -85,8 +73,7 @@
 		{ attacker: "kilo", victim: "lima", team: 1, weapon: "frag_grenade_mp" },
 		{ attacker: "mike", victim: "november", team: 0, kind: "car" },
 		{ victim: "oscar", team: 1, kind: "falling" },
-		{ victim: "papa", team: 0, kind: "suicide" },
-		{ attacker: "quebec", victim: "romeo", team: 1, weapon: "mp5_mp" }
+		{ victim: "papa", team: 0, kind: "suicide" }
 	];
 
 	// con_gameMsgWindow0 is the killfeed window. MsgTime is a float with no
@@ -103,7 +90,7 @@
 	};
 
 	// A key name that would break the bind line apart.
-	var BIND_KEY_BAD = /[\s";]/;
+	var BIND_KEY_BAD = window.UI.BIND_KEY_BAD;
 
 
 	var rowsBox = null;
@@ -126,88 +113,41 @@
 
 	/* ---------- value conversion ---------- */
 
-	// "0.502" rather than "0.502000", and a plain "1" instead of "1.000".
-	function formatChannel(value)
-	{
-		var text = value.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
-		return text === "" || text === "-0" ? "0" : text;
-	}
-
 	function formatRgba(rgba)
 	{
 		return formatChannel(rgba[0]) + " " + formatChannel(rgba[1]) + " " +
 			formatChannel(rgba[2]) + " " + formatChannel(rgba[3]);
 	}
 
-	// Accepts "0.62 0.506 0.714 1", comma separated values, a quoted group, and
-	// a whole config line pasted straight in. Alpha may be left off.
-	function parseRgba(raw)
+	// The game takes 0 to 1 for every channel.
+	function inRange(rgba)
 	{
-		var quoted = /"([^"]*)"/.exec(raw);
-		var body = (quoted !== null ? quoted[1] : String(raw)).trim();
-		if (body === "")
-		{
-			return null;
-		}
+		return rgba.every(function (value) { return value >= 0 && value <= 1; });
+	}
 
-		var parts = body.split(/[\s,]+/);
-		if (parts.length < 3 || parts.length > 4)
-		{
-			return null;
-		}
+	// Accepts "0.62 0.506 0.714 1", comma separated values, a quoted group, a
+	// whole config line (quoted or not) and a bind line pasted straight in:
+	// of a line that names dvars, the values after this one (dvar) are taken.
+	// Alpha may be left off. The reading itself is window.UI.parseRgba, which
+	// the scoreboard tab uses too.
+	function parseRgba(raw, dvar)
+	{
+		var values = window.UI.parseRgba(raw, dvar);
+		return values !== null && inRange(values) ? values : null;
+	}
 
-		var values = [];
-		for (var i = 0; i < parts.length; i++)
+	// The values a pasted line gives another row by naming its dvar, or null.
+	function namedRgba(found, dvar)
+	{
+		var wanted = dvar.toLowerCase();
+		for (var i = 0; i < found.length; i++)
 		{
-			var value = Number(parts[i]);
-			if (parts[i] === "" || isNaN(value) || value < 0 || value > 1)
+			if (found[i].name === wanted && inRange(found[i].rgba))
 			{
-				return null;
+				return found[i].rgba;
 			}
-			values.push(value);
 		}
-
-		if (values.length === 3)
-		{
-			values.push(1);
-		}
-
-		return values;
-	}
-
-	function toHex(rgba)
-	{
-		var out = "#";
-		for (var i = 0; i < 3; i++)
-		{
-			var channel = Math.round(rgba[i] * 255).toString(16);
-			out += channel.length === 1 ? "0" + channel : channel;
-		}
-		return out;
-	}
-
-	// Accepts "#9e81b6", "9e81b6" and the three digit short form.
-	function hexToRgb(hex)
-	{
-		var match = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex).trim());
-		if (match === null)
-		{
-			return null;
-		}
-
-		var digits = match[1];
-		if (digits.length === 3)
-		{
-			digits = digits.charAt(0) + digits.charAt(0) + digits.charAt(1) +
-				digits.charAt(1) + digits.charAt(2) + digits.charAt(2);
-		}
-
-		var value = parseInt(digits, 16);
-		return [
-			((value >> 16) & 255) / 255,
-			((value >> 8) & 255) / 255,
-			(value & 255) / 255
-		];
+		return null;
 	}
 
 	function readRgba(row)
@@ -453,18 +393,6 @@
 	}
 
 	// textContent, never innerHTML: the bind key and action are free text.
-	// The console takes 255 characters (cl_keys.cpp); a longer bind works from a config only.
-	function consoleNote(note, line)
-	{
-		if (note === null)
-		{
-			return;
-		}
-		note.hidden = line.length <= 255;
-		note.textContent = note.hidden ? "" : "This bind has " + line.length +
-			" characters, more than the console's 255: put it into your config instead of the console.";
-	}
-
 	function fill(box, text, placeholder)
 	{
 		if (box === null)
@@ -483,18 +411,13 @@
 		var problem = keyField === null || actionField === null ? null : bindProblem();
 		fill(bindBox, bind === null ? "" : bind,
 			problem || "Enter a bind key and action to generate this line.");
-		consoleNote(document.getElementById("kf-bind-note"), bind === null ? "" : bind);
+		// the console takes 255 characters; a longer bind works from a config only
+		window.UI.bindNote(document.getElementById("kf-bind-note"), bind === null ? "" : bind);
 		fill(cmdsBox, buildCommands(), "");
 		renderPreview();
 	}
 
 	/* ---------- killfeed preview ---------- */
-
-	function cssColor(rgba)
-	{
-		return "rgba(" + Math.round(rgba[0] * 255) + ", " + Math.round(rgba[1] * 255) +
-			", " + Math.round(rgba[2] * 255) + ", " + rgba[3] + ")";
-	}
 
 	// The smallest rectangle holding every pixel with alpha above the
 	// threshold, in the image's own pixels. An image that cannot be read back
@@ -553,14 +476,35 @@
 		});
 	}
 
-	// Every icon once. They share one canvas, which is safe because each draws
-	// and reads back in a single step. The decoded image stays in the cache
-	// with its box, so the preview's copies of it are ready the moment they
-	// are added and never paint in late.
+	// What a kill shows between the names.
+	function iconOf(kill)
+	{
+		return kill.weapon ? WEAPONS[kill.weapon] : SPECIAL[kill.kind];
+	}
+
+	// The icons the preview's kills show, each once.
+	function previewIcons()
+	{
+		var keys = [];
+		PREVIEW_ROWS.forEach(function (kill)
+		{
+			var key = iconOf(kill).icon;
+			if (keys.indexOf(key) === -1 && ICONS[key])
+			{
+				keys.push(key);
+			}
+		});
+		return keys;
+	}
+
+	// Every icon the preview shows, once. They share one canvas, which is safe
+	// because each draws and reads back in a single step. The decoded image
+	// stays in the cache with its box, so the preview's copies of it are ready
+	// the moment they are added and never paint in late.
 	function measureIcons()
 	{
 		var canvas = document.createElement("canvas");
-		return Promise.all(Object.keys(ICONS).map(function (key)
+		return Promise.all(previewIcons().map(function (key)
 		{
 			return measureIcon(key, canvas).then(function (box)
 			{
@@ -614,9 +558,8 @@
 		return span;
 	}
 
-	// Name - icon - name, as in the game. A headshot shows the headshot icon
-	// in place of the weapon, not next to it. A kill with no attacker (a fall,
-	// a suicide) is just the icon and the victim.
+	// Name - icon - name, as in the game. A kill with no attacker (a fall, a
+	// suicide) is just the icon and the victim.
 	function makeLine(kill)
 	{
 		var line = document.createElement("div");
@@ -628,9 +571,7 @@
 			line.appendChild(makeNick(kill.attacker, "attacker"));
 		}
 
-		var icon = kill.headshot ? SPECIAL.headshot
-			: (kill.weapon ? WEAPONS[kill.weapon] : SPECIAL[kill.kind]);
-		line.appendChild(makeIcon(icon));
+		line.appendChild(makeIcon(iconOf(kill)));
 
 		line.appendChild(makeNick(kill.victim, kill.attacker ? "victim" : "self"));
 		return line;
@@ -673,8 +614,7 @@
 
 		// The names use ^8 / ^9, for which the game takes the color but always
 		// alpha 1 (kisak cl_cgame_mp.cpp:1318-1324), as the scoreboard preview does.
-		var opaque = function (rgba) { return [rgba[0], rgba[1], rgba[2], 1]; };
-		var colors = [cssColor(opaque(readRgba(rows[0]))), cssColor(opaque(readRgba(rows[1])))];
+		var colors = [cssColor(readRgba(rows[0]), 1), cssColor(readRgba(rows[1]), 1)];
 		var lines = feedBox.querySelectorAll(".kf-line");
 
 		for (var i = 0; i < lines.length; i++)
@@ -704,15 +644,35 @@
 		}
 		else if (field.className.indexOf("kf-value") !== -1)
 		{
-			var parsed = parseRgba(field.value);
-			if (parsed === null)
+			// A pasted line may name the other row's dvar too (the bind line
+			// does): then each row takes its own values.
+			var found = window.UI.parseRgbaLines(field.value);
+			var rows = rowsBox.querySelectorAll(".kf-row");
+			var others = 0;
+			for (var i = 0; i < rows.length; i++)
 			{
-				// Keep the last good color so the swatch never flickers mid-typing.
-				field.classList.add("is-invalid");
+				var other = rows[i] === row ? null : namedRgba(found, rows[i].getAttribute("data-dvar"));
+				if (other !== null)
+				{
+					writeRgba(rows[i], other, null);
+					others++;
+				}
+			}
+
+			var parsed = parseRgba(field.value, row.getAttribute("data-dvar"));
+			if (parsed !== null)
+			{
+				writeRgba(row, parsed, "value");
+			}
+			else if (others > 0)
+			{
+				// the line was for the other row alone: this one shows its own again
+				writeRgba(row, readRgba(row), null);
 			}
 			else
 			{
-				writeRgba(row, parsed, "value");
+				// Keep the last good color so the swatch never flickers mid-typing.
+				field.classList.add("is-invalid");
 			}
 		}
 		else if (field.className.indexOf("kf-hex") !== -1)
@@ -810,11 +770,12 @@
 			actionField.addEventListener("input", renderOutput);
 		}
 
-		// Leaving an unparsable value behind restores the last good numbers.
+		// Leaving an unparsable value behind restores the last good numbers,
+		// and a value field shows what it was read as (a pasted line, its values).
 		rowsBox.addEventListener("focusout", function (event)
 		{
 			var field = event.target;
-			if (field.classList.contains("is-invalid"))
+			if (field.classList.contains("is-invalid") || field.classList.contains("kf-value"))
 			{
 				writeRgba(field.parentNode, readRgba(field.parentNode), null);
 			}

@@ -5,30 +5,107 @@
  * js/<game>/game.js), so a visit only downloads what the open tab needs.
  *
  *   Loader.load(urls, done)
- *       loads every url not loaded yet; they run in the order given, also
- *       across calls (async = false), and a url asked for twice loads once.
- *       done(ok) runs once all of them have run; ok is false if one failed.
+ *       runs every url not run yet, one after the other in the order given;
+ *       a url asked for twice runs once, also across calls. They are fetched
+ *       together (see fetch) and run in turn. It stops at the first one that
+ *       fails, so a script never runs without the ones listed before it;
+ *       done(ok) then gets false, and the next call asks for that url again.
+ *       done(true) runs once all of them have run.
+ *   Loader.fetch(urls)
+ *       only fetches them (<link rel="preload">), so that a later load() has
+ *       them at hand; nothing runs. Where the browser does not do that (or
+ *       the page is opened from disk and it does not bother), nothing
+ *       happens and load() fetches them itself.
+ *
+ * A url ending in .css is a style sheet: load() adds it as a <link> and goes
+ * on once it is applied, so a tool's own styles (css/filmtweaks.css,
+ * css/tactics.css) come with its scripts and the page's style.css stays small.
+ * Every address gets the site's version (js/shared/version.js) as ?v=..., so
+ * a new deploy is never mixed with scripts a browser still has from the last.
  */
 (function ()
 {
 	"use strict";
 
-	var state = {};          // url -> "loading" | "loaded" | "failed"
-	var waiting = {};        // url -> [callback]
+	var state = {};          // url -> "loading" | "loaded"; none for one that failed: it may be asked for again
+	var waiting = {};        // url -> [callback(ok)]
+	var fetched = {};        // url -> true once a preload link asks for it
 
-	function finished(url, result)
+	var canPreload = (function ()
 	{
-		state[url] = result;
+		try
+		{
+			var list = document.createElement("link").relList;
+			return !!(list && list.supports && list.supports("preload"));
+		}
+		catch (err)
+		{
+			return false;
+		}
+	})();
+
+	function isStyle(url)
+	{
+		return /\.css$/i.test(url);
+	}
+
+	// The address with the site's version (the same for a preload and its load).
+	function address(url)
+	{
+		return window.SITE_VERSION ? url + "?v=" + encodeURIComponent(window.SITE_VERSION) : url;
+	}
+
+	function fetchOnly(urls)
+	{
+		if (!canPreload)
+		{
+			return;
+		}
+		urls.forEach(function (url)
+		{
+			if (fetched[url] || state[url] !== undefined)
+			{
+				return;
+			}
+			fetched[url] = true;
+			var link = document.createElement("link");
+			link.rel = "preload";
+			link.as = isStyle(url) ? "style" : "script";
+			link.href = address(url);
+			// one that fails may be asked for again
+			link.onerror = function ()
+			{
+				delete fetched[url];
+				if (link.parentNode !== null)
+				{
+					link.parentNode.removeChild(link);
+				}
+			};
+			document.head.appendChild(link);
+		});
+	}
+
+	function finished(url, ok)
+	{
+		if (ok)
+		{
+			state[url] = "loaded";
+		}
+		else
+		{
+			delete state[url];
+			delete fetched[url];
+		}
 		var list = waiting[url] || [];
 		delete waiting[url];
-		list.forEach(function (callback) { callback(); });
+		list.forEach(function (callback) { callback(ok); });
 	}
 
 	function loadOne(url, callback)
 	{
-		if (state[url] === "loaded" || state[url] === "failed")
+		if (state[url] === "loaded")
 		{
-			callback();
+			callback(true);
 			return;
 		}
 		(waiting[url] = waiting[url] || []).push(callback);
@@ -37,37 +114,49 @@
 			return;
 		}
 		state[url] = "loading";
-		var script = document.createElement("script");
-		script.src = url;
-		// Dynamic scripts are async by default; false keeps their order.
-		script.async = false;
-		script.onload = function () { finished(url, "loaded"); };
-		script.onerror = function () { finished(url, "failed"); };
+		var script = document.createElement(isStyle(url) ? "link" : "script");
+		if (isStyle(url))
+		{
+			script.rel = "stylesheet";
+			script.href = address(url);
+		}
+		else
+		{
+			script.src = address(url);
+		}
+		script.onload = function () { finished(url, true); };
+		script.onerror = function ()
+		{
+			// taken out again, so the next try starts from nothing
+			if (script.parentNode !== null)
+			{
+				script.parentNode.removeChild(script);
+			}
+			finished(url, false);
+		};
 		document.head.appendChild(script);
 	}
 
 	function load(urls, done)
 	{
-		var left = urls.length;
-		if (left === 0)
+		var list = urls.slice();
+		var index = 0;
+
+		// All are fetched at once; each runs when the one before it has run.
+		fetchOnly(list);
+
+		function next(ok)
 		{
-			if (done) { done(true); }
-			return;
-		}
-		// All are requested at once (the browser fetches them in parallel);
-		// async = false makes them run in this order.
-		urls.forEach(function (url)
-		{
-			loadOne(url, function ()
+			if (!ok || index === list.length)
 			{
-				left--;
-				if (left === 0 && done)
-				{
-					done(urls.every(function (u) { return state[u] === "loaded"; }));
-				}
-			});
-		});
+				if (done) { done(ok); }
+				return;
+			}
+			loadOne(list[index++], next);
+		}
+
+		next(true);
 	}
 
-	window.Loader = { load: load };
+	window.Loader = { load: load, fetch: fetchOnly };
 })();

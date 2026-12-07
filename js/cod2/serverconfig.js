@@ -69,6 +69,7 @@
 	var modeInfo = null;
 	var pubBox = null;
 	var pubFields = {};
+	var pubTyped = {};          // the pub fields' values by dvar, kept over a change of gametype
 	var rconBox = null;
 	var passwordBox = null;
 	var gamePasswordBox = null;
@@ -84,15 +85,6 @@
 	function dvar(name)
 	{
 		return dvars[name.toLowerCase()] || null;
-	}
-
-	function bound(v)
-	{
-		if (v === "inf" || v === "-inf" || v === undefined || v === null)
-		{
-			return v === "-inf" ? -Infinity : v === "inf" ? Infinity : null;
-		}
-		return v;
 	}
 
 	// The value a field starts with: the tab's own, zPAM's example, or the game's default.
@@ -111,9 +103,26 @@
 		return d && d.d !== undefined ? String(d.d) : "";
 	}
 
+	// A value between quotes: without ", which would end it, and without a \ at
+	// its end, which would make the closing quote a \" (Cmd_TokenizeString keeps
+	// that as a quote, CoD2 1.3), so the rest of the line, the comment too, would
+	// be part of the value.
 	function quote(value)
 	{
-		return "\"" + String(value).replace(/"/g, "") + "\"";
+		return "\"" + String(value).replace(/"/g, "").replace(/\\+$/, "") + "\"";
+	}
+
+	// What quote() leaves out of a text value, said in the warnings.
+	function quoteWarnings(name, text, list)
+	{
+		if (/"/.test(text))
+		{
+			list.push(name + ": \" would end the value, so it is left out.");
+		}
+		if (/\\+$/.test(text.replace(/"/g, "")))
+		{
+			list.push(name + ": a \\ at the end is left out; it would turn the closing quote into \\\" and the rest of the line into a part of the value.");
+		}
 	}
 
 	// A serverinfo dvar (flag 0x4) goes through Info_SetValueForKey, which drops
@@ -370,21 +379,6 @@
 
 	/* ---------- form fields ---------- */
 
-	function rangeText(d)
-	{
-		var mn = bound(d.mn);
-		var mx = bound(d.mx);
-		if (mn !== null && mx !== null && isFinite(mn) && isFinite(mx))
-		{
-			return mn + "–" + mx;
-		}
-		if (mn !== null && isFinite(mn))
-		{
-			return "≥ " + mn;
-		}
-		return "";
-	}
-
 	function makeField(spec, idPrefix)
 	{
 		var d = dvar(spec.n) || {};
@@ -417,11 +411,10 @@
 			field.id = id;
 			field.value = start;
 			field.setAttribute("aria-label", spec.label);
-			var mn = bound(d.mn);
-			var mx = bound(d.mx);
-			var stepper = window.Decimal.attach(field, { min: mn === null ? undefined : mn, max: mx === null ? undefined : mx,
+			var lim = window.COD2_UI.limits(d.mn, d.mx);      // js/cod2/ui.js
+			var stepper = window.Decimal.attach(field, { min: lim.min === null ? undefined : lim.min, max: lim.max === null ? undefined : lim.max,
 				step: 1, integer: d.t === "int", buttons: true, label: spec.label });
-			field.limits = { min: mn === null || !isFinite(mn) ? null : mn, max: mx === null || !isFinite(mx) ? null : mx, integer: d.t === "int" };
+			field.limits = { min: lim.min, max: lim.max, integer: d.t === "int" };
 			field.lastGood = window.Decimal.parse(start) === null ? String(d.d !== undefined ? d.d : 0) : start;
 			field.addEventListener("input", function ()
 			{
@@ -447,7 +440,7 @@
 				update();
 			});
 			row.appendChild(stepper);
-			var range = rangeText(d);
+			var range = window.COD2_UI.rangeText(lim, true);
 			if (range)
 			{
 				row.appendChild(el("span", "mm-range-hint", range));
@@ -478,8 +471,10 @@
 	}
 
 	// The match settings of zPAM's rcon menu for a gametype (and those of every gametype), for pub.
+	// What was typed stays when the gametype changes (and comes back with its gametype).
 	function renderPub()
 	{
+		Object.keys(pubFields).forEach(function (name) { pubTyped[name] = pubFields[name].value; });
 		pubBox.textContent = "";
 		pubFields = {};
 		var gt = currentGametype();
@@ -487,7 +482,7 @@
 		var list = rcon.settings.filter(function (s) { return s.gametype === gt || !s.gametype; });
 		list.forEach(function (s)
 		{
-			var made = makeField({ n: s.cmd, label: s.cmd, desc: s.desc }, "s2-pub-");
+			var made = makeField({ n: s.cmd, label: s.cmd, desc: s.desc, value: pubTyped[s.cmd] }, "s2-pub-");
 			made.row.querySelector(".s2-label").classList.add("s2-label-code");
 			pubBox.appendChild(made.row);
 			pubFields[s.cmd] = made.field;
@@ -551,7 +546,7 @@
 			name.appendChild(el("code", "s2-rot-id", entry.map));
 			if (m && m.source === "zpam")
 			{
-				name.appendChild(el("span", "d2-src", "zPAM"));
+				name.appendChild(el("span", "dt-src", "zPAM"));
 			}
 			row.appendChild(name);
 
@@ -618,6 +613,10 @@
 	// lands where it is let go.
 	function startDrag(event, index)
 	{
+		if (event.button > 0)
+		{
+			return;     // only the primary button (a finger, a pen tip) drags
+		}
 		event.preventDefault();
 		var rows = [].slice.call(rotationList.querySelectorAll(".s2-rot"));
 		var dragged = rows[index];
@@ -644,13 +643,14 @@
 				row.classList.toggle("is-drop-after", target === rows.length && i === rows.length - 1 && i !== index);
 			});
 		}
-		function onUp()
+		// A canceled pointer (the browser took the touch over) moves nothing.
+		function onEnd(e)
 		{
 			dragged.removeEventListener("pointermove", onMove);
-			dragged.removeEventListener("pointerup", onUp);
-			dragged.removeEventListener("pointercancel", onUp);
+			dragged.removeEventListener("pointerup", onEnd);
+			dragged.removeEventListener("pointercancel", onEnd);
 			var to = target > index ? target - 1 : target;
-			if (to === index)
+			if (e.type === "pointercancel" || to === index)
 			{
 				renderRotation();
 				return;
@@ -658,8 +658,8 @@
 			move(index, to);
 		}
 		dragged.addEventListener("pointermove", onMove);
-		dragged.addEventListener("pointerup", onUp);
-		dragged.addEventListener("pointercancel", onUp);
+		dragged.addEventListener("pointerup", onEnd);
+		dragged.addEventListener("pointercancel", onEnd);
 	}
 
 	function rotationString()
@@ -724,7 +724,7 @@
 		var mode = rulesFor(gt) ? pamMode() : "";
 		var pamSet = pamSettings(gt, mode);
 		var out = [];
-		out.push("// server.cfg for zPAM " + data.version + ", made with cod-tools (tipsyspit.github.io/#cod2/server-config).");
+		out.push("// server.cfg for zPAM " + data.version + ", made with cod-tools (tipsyspit.github.io/#cod2/server-configuration).");
 		out.push("// Put it into the main folder and start the server with:");
 		out.push("//   " + START_LINE);
 		out.push("// zPAM runs from main: leave fs_game empty. It needs zpam" + data.version.replace(".", "") +
@@ -821,25 +821,33 @@
 		{
 			list.push("zPAM needs web download: sv_wwwDownload 1 and a working sv_wwwBaseURL.");
 		}
-		Object.keys(fieldBoxes).concat(["rcon_password"]).forEach(function (name)
+		Object.keys(fieldBoxes).forEach(function (name)
 		{
-			var box = name === "rcon_password" ? rconBox : fieldBoxes[name];
-			if (/"/.test(box.value))
-			{
-				list.push(name + ": \" would end the value, so it is left out.");
-			}
-			if (name !== "rcon_password" && isServerInfo(name) && INFO_BAD.test(box.value))
+			var box = fieldBoxes[name];
+			if (isServerInfo(name) && INFO_BAD.test(box.value))
 			{
 				list.push(name + ": ; and \\ are left out; the game drops them from server info values anyway.");
 			}
+			quoteWarnings(name, value(name), list);
 			if (box.limits && numberProblem(box) !== "")
 			{
 				list.push(name + " " + numberProblem(box) + "; the config gets " + numberValue(box) + ".");
 			}
 		});
+		// The passwords that go into the config, as they are typed.
+		quoteWarnings("rcon_password", rconBox.value, list);
+		if (passwordBox.checked)
+		{
+			quoteWarnings("g_password", gamePasswordBox.value, list);
+		}
+		if (Number(value("sv_privateClients")) > 0)
+		{
+			quoteWarnings("sv_privatePassword", privatePasswordBox.value, list);
+		}
 		Object.keys(pubFields).forEach(function (name)
 		{
 			var box = pubFields[name];
+			quoteWarnings(name, value(name), list);
 			if (box.limits && numberProblem(box) !== "")
 			{
 				list.push(name + " " + numberProblem(box) + "; the config gets " + numberValue(box) + ".");
@@ -940,14 +948,7 @@
 	{
 		// the server reads server.cfg as Windows-1252 bytes
 		var out = window.UI.configBlob(output.textContent, "windows-1252");
-		var url = URL.createObjectURL(out.blob);
-		var a = document.createElement("a");
-		a.href = url;
-		a.download = "server.cfg";
-		document.body.appendChild(a);
-		a.click();
-		a.remove();
-		window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+		window.COD2_UI.saveBlob(out.blob, "server.cfg");
 		if (out.lost > 0)
 		{
 			setHint(out.lost + " character(s) CoD2 cannot read (not in Windows-1252) were written as ?.", true);
@@ -1021,17 +1022,17 @@
 		scoreBox.id = "s2-score";
 		[["Gametype", gametypeBox], ["Mode", modeBox], ["Score", scoreBox]].forEach(function (pair)
 		{
-			var label = el("label", "d2-check");
-			label.appendChild(el("span", "d2-filter-label dv-first", pair[0]));
+			var label = el("label", "dt-check");
+			label.appendChild(el("span", "dt-filter-label dv-first", pair[0]));
 			label.appendChild(pair[1]);
 			grid.appendChild(label);
 		});
 		zpam.appendChild(grid);
 		var options = el("div", "s2-options");
-		options.appendChild(el("span", "d2-filter-label dv-first", "Options"));
+		options.appendChild(el("span", "dt-filter-label dv-first", "Options"));
 		data.options.forEach(function (o)
 		{
-			var label = el("label", "d2-check");
+			var label = el("label", "dt-check");
 			label.title = o.desc;
 			var box = el("input");
 			box.type = "checkbox";

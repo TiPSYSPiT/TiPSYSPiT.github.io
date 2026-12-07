@@ -2,17 +2,8 @@
  * CoD2 name generator: type a name with color codes, see it in the game's own
  * font, get the console line. The data is window.COD2_NAMES from
  * js/cod2/name-data.js (built by tools/build-cod2-names.py); drawing and the
- * palette are js/cod2/text.js.
- *
- * What the game does with a name, mirrored here:
- *   - The client drops " ; \ from userinfo values (Info_SetValueForKey), and
- *     reliable commands turn % into . (MSG_WriteReliableCommandToBuffer).
- *   - The server cleans the name (ClientCleanName, CoD2MP_s.exe 1.3): leading
- *     spaces go, more than 3 spaces in a row are cut to 3, ^0 is removed, a ^ at
- *     the end is dropped, at most 31 bytes are kept with ^X counting 2, and a
- *     name with nothing left becomes "UnnamedPlayer". CoD2x patches the ^0 rule
- *     out (src/shared/server.cpp, server_patch); the preview follows stock 1.3
- *     and the warning says so.
+ * palette are js/cod2/text.js, and so is what the game does with a name
+ * (clientClean, serverClean; the chat generator's preview name uses them too).
  */
 (function ()
 {
@@ -35,7 +26,6 @@
 	];
 
 	var data = window.COD2_NAMES;
-	var font = null;
 	var allies = null;
 
 	var input = null;
@@ -46,114 +36,6 @@
 	var warnBox = null;
 	var output = null;
 	var presetCanvases = [];
-
-	/* ---------- the game's rules ---------- */
-
-	// The client side: what userinfo drops, and what the font has no glyph for.
-	function clientClean(text, notes)
-	{
-		var out = "";
-		for (var i = 0; i < text.length; i++)
-		{
-			var c = text.charAt(i);
-			if (c === "\"" || c === ";" || c === "\\")
-			{
-				notes.stripped = true;
-				continue;
-			}
-			if (c === "%")
-			{
-				notes.percent = true;
-				c = ".";
-			}
-			if (c < " " || !font.glyphs[c])
-			{
-				notes.unsupported = notes.unsupported || [];
-				if (c >= " " && notes.unsupported.indexOf(c) === -1)
-				{
-					notes.unsupported.push(c);
-				}
-				continue;
-			}
-			if (c > "~")
-			{
-				notes.nonAscii = true;
-			}
-			out += c;
-		}
-		return out;
-	}
-
-	// ClientCleanName, step for step; cap is the byte limit (31, or Infinity to measure).
-	function serverClean(text, cap, notes)
-	{
-		var out = "";
-		var visible = 0;
-		var spaces = 0;
-
-		for (var i = 0; i < text.length; i++)
-		{
-			var c = text.charAt(i);
-
-			if (out === "" && c === " ")
-			{
-				notes.leading = true;
-				continue;
-			}
-
-			if (c === "^")
-			{
-				var next = text.charAt(i + 1);
-				if (next === "")
-				{
-					notes.trailingCaret = true;
-					break;
-				}
-				i++;
-				if (next === "0")
-				{
-					notes.zero = true;
-					continue;
-				}
-				if (out.length > cap - 2)
-				{
-					notes.cut = true;
-					break;
-				}
-				out += "^" + next;
-				continue;
-			}
-
-			if (c === " ")
-			{
-				spaces++;
-				if (spaces > 3)
-				{
-					notes.spaces = true;
-					continue;
-				}
-			}
-			else
-			{
-				spaces = 0;
-			}
-
-			if (out.length > cap - 1)
-			{
-				notes.cut = true;
-				break;
-			}
-			out += c;
-			visible++;
-		}
-
-		if (out === "" || visible === 0)
-		{
-			notes.unnamed = true;
-			return "UnnamedPlayer";
-		}
-		return out;
-	}
 
 	/* ---------- output ---------- */
 
@@ -260,9 +142,9 @@
 	function update()
 	{
 		var notes = {};
-		var sent = clientClean(input.value, notes);
-		var name = serverClean(sent, data.rules.maxBytes, notes);
-		var needed = serverClean(sent, Infinity, {}).length;
+		var sent = T.clientClean(input.value, notes);
+		var name = T.serverClean(sent, data.rules.maxBytes, notes);
+		var needed = T.serverClean(sent, Infinity, {}).length;
 
 		T.draw(canvas, [name], SCALE, allies);
 		plainBox.textContent = T.plain(name);
@@ -336,7 +218,6 @@
 		warnBox = document.getElementById("n2-warnings");
 		output = document.getElementById("n2-output");
 		setHint = window.UI.hint(document.getElementById("n2-hint"));
-		font = data.font;
 
 		allies = T.makeAlliesPicker(document.getElementById("n2-allies"), function (team)
 		{

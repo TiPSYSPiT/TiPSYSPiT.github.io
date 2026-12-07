@@ -16,6 +16,9 @@
 
 	var el = window.UI.el;
 	var copyText = window.UI.copyText;
+	var fmt = window.UI.formatNumber;
+	var toHex = window.UI.toHex;
+	var css = window.UI.cssColor;
 	var setHint = function () {};
 
 
@@ -61,9 +64,9 @@
 	// CG_BackdropLeft measures against the virtual screen, which is
 	// aspectRatio * 480 wide. The backdrop is a real screenshot, so its own
 	// aspect ratio is the screen the board is placed on: 1672 x 941 pixels
-	// (assets/cod4/scoreboard/preview-bg.png; change both together). Fixed
-	// here so the 800 KB picture is only fetched when the tab is shown, by
-	// the CSS background, instead of on every page load to measure it.
+	// (assets/cod4/scoreboard/preview-bg.webp; change both together). Fixed
+	// here so the picture is only fetched when the tab is shown, by the CSS
+	// background, instead of on every page load to measure it.
 	var bgAspect = 1672 / 941;
 
 	function virtualWidth() { return bgAspect * 480; }
@@ -135,28 +138,42 @@
 	// the German install the data comes from does not prove.
 	var TEAM_NAME_TEXT = { GAME_ALLIES: "Allies", GAME_AXIS: "Axis" };
 
+	// (a name such as "constructor" is a name, not something every object has)
+	function teamNameText(name)
+	{
+		return Object.prototype.hasOwnProperty.call(TEAM_NAME_TEXT, name) ? TEAM_NAME_TEXT[name] : name;
+	}
+
+	// The preview draws the two teams' rows in the game's layout with the
+	// page's font. A field with shown: false sets something it has no part
+	// for (spectators, players without a team, the game's fonts, rank icons,
+	// scrolling) and says so under its name.
+	var NOT_SHOWN = "not shown in the preview";
+
 	var FIELDS = [
 		{ group: "Teams", dvar: "g_TeamName_Allies", kind: "text", def: "^8ATTACK^7", label: "Allies name" },
 		{ group: "Teams", dvar: "g_TeamName_Axis", kind: "text", def: "^9DEFENSE^7", label: "Axis name" },
 		{ group: "Teams", dvar: "g_ScoresColor_Allies", kind: "color", def: "0.847 0.992 0.576 1", label: "Allies row" },
 		{ group: "Teams", dvar: "g_ScoresColor_Axis", kind: "color", def: "0.561 0.655 0.843 1", label: "Axis row" },
-		{ group: "Teams", dvar: "g_ScoresColor_Spectator", kind: "color", def: "1 0 0.2 0.5", label: "Spectator row" },
-		{ group: "Teams", dvar: "g_ScoresColor_Free", kind: "color", def: "1 1 0.6 0.5", label: "Free row" },
+		{ group: "Teams", dvar: "g_ScoresColor_Spectator", kind: "color", def: "1 0 0.2 0.5", label: "Spectator row", shown: false },
+		{ group: "Teams", dvar: "g_ScoresColor_Free", kind: "color", def: "1 1 0.6 0.5", label: "Free row", shown: false },
 		{ group: "Teams", dvar: "cg_scoreboardMyColor", kind: "color", def: "0.3 0.3 0.3 1", label: "Your own text" },
 		{ group: "Teams", dvar: "g_TeamColor_Allies", kind: "color", def: "0.847 0.992 0.576 1", label: "Allies ^8 / ^9" },
 		{ group: "Teams", dvar: "g_TeamColor_Axis", kind: "color", def: "0.561 0.655 0.843 1", label: "Axis ^8 / ^9" },
 
 		// min, max and int are the limits iw3mp.exe 1.7 registers each dvar
 		// with (Infinity where the engine has none); step is what - and + add.
+		// min and max are read from the dvars tab's data when the tab starts
+		// (applyEngineLimits); the ones written here stand in if it is missing.
 		{ group: "Layout", dvar: "cg_scoreboardWidth", kind: "num", def: 400, min: 0, max: Infinity, step: 1, label: "Scoreboard Width" },
 		{ group: "Layout", dvar: "cg_scoreboardHeight", kind: "num", def: 485, min: 0, max: Infinity, step: 1, label: "Scoreboard Height" },
 		{ group: "Layout", dvar: "cg_scoreboardItemHeight", kind: "num", def: 15, min: 1, max: 1000, step: 1, int: true, label: "Scoreboard Item Height" },
 		{ group: "Layout", dvar: "cg_scoreboardBannerHeight", kind: "num", def: 25, min: 1, max: 100, step: 1, int: true, label: "Scoreboard Banner Height" },
 		{ group: "Layout", dvar: "cg_scoreboardHeaderFontScale", kind: "num", def: 0.2, min: 0, max: Infinity, step: 0.01, label: "Scoreboard Header Font Scale" },
-		{ group: "Layout", dvar: "cg_scoreboardFont", kind: "num", def: 0, min: 0, max: 6, step: 1, int: true, label: "Scoreboard Font" },
-		{ group: "Layout", dvar: "cg_scoreboardScrollStep", kind: "num", def: 3, min: 1, max: 8, step: 1, int: true, label: "Scoreboard Scroll Step" },
+		{ group: "Layout", dvar: "cg_scoreboardFont", kind: "num", def: 0, min: 0, max: 6, step: 1, int: true, label: "Scoreboard Font", shown: false },
+		{ group: "Layout", dvar: "cg_scoreboardScrollStep", kind: "num", def: 3, min: 1, max: 8, step: 1, int: true, label: "Scoreboard Scroll Step", shown: false },
 		{ group: "Layout", dvar: "cg_scoreboardTextOffset", kind: "num", def: 0.5, min: 0, max: Infinity, step: 0.01, label: "Scoreboard Text Offset" },
-		{ group: "Layout", dvar: "cg_scoreboardRankFontScale", kind: "num", def: 0.1, min: 0, max: Infinity, step: 0.01, label: "Scoreboard Rank Font Scale" },
+		{ group: "Layout", dvar: "cg_scoreboardRankFontScale", kind: "num", def: 0.1, min: 0, max: Infinity, step: 0.01, label: "Scoreboard Rank Font Scale", shown: false },
 
 		{ group: "Ping", dvar: "cg_scoreboardPingText", kind: "bool", def: 1, label: "Ping Text" },
 		{ group: "Ping", dvar: "cg_scoreboardPingGraph", kind: "bool", def: 0, label: "Ping Graph" },
@@ -178,54 +195,45 @@
 	var state = {};
 	var controlsBox = null, screenBox = null, previewBox = null, hint = null;
 	var outBind = null, outBoard = null, outTeams = null;
-	var ladderBox = null, presetsBox = null, previewWatcher = null;
+	var ladderBox = null, presetsBox = null;
+
+	// The dvars tab's data for the dvars of this tab (js/cod4/dvars-subset.js,
+	// loaded before this script): their limits and the engine's defaults.
+	var engine = window.UI.byName(window.COD4_DVAR_SUBSET || window.COD4_DVARS);
+
+	function applyEngineLimits()
+	{
+		FIELDS.forEach(function (f)
+		{
+			var e = engine(f.dvar);
+			if (f.kind === "num" && e !== null)
+			{
+				f.min = window.UI.limit(e.mn, f.min);
+				f.max = window.UI.limit(e.mx, f.max);
+			}
+		});
+	}
 
 	/* ---------- helpers ---------- */
 
-	function fmt(n)
+	function clamp01(v)
 	{
-		var s = Number(n).toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
-		return s === "" || s === "-0" ? "0" : s;
+		return v < 0 ? 0 : v > 1 ? 1 : v;
 	}
 
-	// "r g b" or "r g b a": numbers, separated by spaces or commas.
-	function isRgba(raw)
+	// A color as window.UI.parseRgba reads it ("r g b" or "r g b a", numbers
+	// separated by spaces or commas, also a pasted config or bind line: then
+	// the values after dvar), each channel kept within 0 to 1 as the game
+	// does. null if it is no color.
+	function readRgba(raw, dvar)
 	{
-		var parts = String(raw).trim().split(/[\s,]+/);
-		return (parts.length === 3 || parts.length === 4) &&
-			parts.every(function (p) { return window.Decimal.parse(p) !== null; });
+		var values = window.UI.parseRgba(raw, dvar);
+		return values === null ? null : values.map(clamp01);
 	}
 
 	function parseRgba(raw)
 	{
-		var parts = String(raw).trim().split(/[\s,]+/).map(Number);
-		if (parts.length < 3 || parts.some(isNaN)) { return [1, 1, 1, 1]; }
-		if (parts.length === 3) { parts.push(1); }
-		return parts.slice(0, 4).map(function (v) { return v < 0 ? 0 : v > 1 ? 1 : v; });
-	}
-
-	function toHex(rgba)
-	{
-		var out = "#";
-		for (var i = 0; i < 3; i++)
-		{
-			var c = Math.round(rgba[i] * 255).toString(16);
-			out += c.length === 1 ? "0" + c : c;
-		}
-		return out;
-	}
-
-	function hexToRgba(hex, alpha)
-	{
-		var v = parseInt(hex.slice(1), 16);
-		return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255, alpha];
-	}
-
-	function css(rgba, alphaOverride)
-	{
-		var a = alphaOverride === undefined ? rgba[3] : alphaOverride;
-		return "rgba(" + Math.round(rgba[0] * 255) + "," + Math.round(rgba[1] * 255) +
-			"," + Math.round(rgba[2] * 255) + "," + a + ")";
+		return readRgba(raw) || [1, 1, 1, 1];
 	}
 
 	function col(dvar) { return parseRgba(state[dvar]); }
@@ -424,7 +432,9 @@
 			}
 			rowNode.appendChild(graph);
 
-			rowNode.appendChild(el("span", "sb-step-value", c.map(fmt).join(" ")));
+			// (the color as it shows: the engine's lerp is not clamped and can
+			// leave 0 to 1 for full bars, the screen cannot)
+			rowNode.appendChild(el("span", "sb-step-value", c.map(clamp01).map(fmt).join(" ")));
 			ladderBox.appendChild(rowNode);
 		}
 	}
@@ -530,7 +540,7 @@
 			screenBox.appendChild(icon);
 
 			var bx = x + bannerH + 8;
-			var spans = colorCodedSpans(TEAM_NAME_TEXT[teams[t].name] || teams[t].name, [1, 1, 1, 1], myTeam);
+			var spans = colorCodedSpans(teamNameText(teams[t].name), [1, 1, 1, 1], myTeam);
 			drawText(screenBox, spans, bx, y + bannerH, listWidth, 0, ROW_FONT);
 			drawText(screenBox, [{ text: "( " + teams[t].rows.length + " )", color: [1, 1, 1, 1] }],
 				bx + spanWidth(spans, ROW_FONT) + 8, y + bannerH, 60, 0, ROW_FONT);
@@ -612,14 +622,7 @@
 
 		outBind.textContent = 'bind TAB "' + parts.join(";") + '"';
 		// the console takes 255 characters (cl_keys.cpp); a longer bind works from a config only
-		var note = document.getElementById("sb-bind-note");
-		if (note !== null)
-		{
-			var n = outBind.textContent.length;
-			note.hidden = n <= 255;
-			note.textContent = note.hidden ? "" : "This bind has " + n +
-				" characters, more than the console's 255: put it into your config instead of the console.";
-		}
+		window.UI.bindNote(document.getElementById("sb-bind-note"), outBind.textContent);
 
 		var board = [], teams = [];
 		for (var j = 0; j < FIELDS.length; j++)
@@ -764,6 +767,10 @@
 		label.title = f.dvar;
 		var id = "sb-" + f.dvar;
 		label.setAttribute("for", id);
+		if (f.shown === false)
+		{
+			label.appendChild(el("span", "sb-field-note", NOT_SHOWN));
+		}
 		row.appendChild(label);
 
 		// Built from the live value, not from the default: buildControls also runs
@@ -786,25 +793,25 @@
 
 			picker.addEventListener("input", function ()
 			{
-				var a = parseRgba(state[f.dvar])[3];
-				state[f.dvar] = hexToRgba(picker.value, a).map(fmt).join(" ");
+				var rgb = window.UI.hexToRgb(picker.value) || [1, 1, 1];
+				state[f.dvar] = [rgb[0], rgb[1], rgb[2], parseRgba(state[f.dvar])[3]].map(fmt).join(" ");
 				text.value = state[f.dvar];
 				update();
 			});
-			// Three or four numbers; anything else keeps the last good color
-			// instead of turning it white.
+			// Three or four numbers (or a pasted line that holds them);
+			// anything else keeps the last good color instead of turning it
+			// white. Leaving the field shows what it was read as.
 			text.addEventListener("input", function ()
 			{
-				var ok = isRgba(text.value);
-				text.classList.toggle("is-invalid", !ok);
-				if (!ok) { return; }
-				state[f.dvar] = text.value;
-				picker.value = toHex(parseRgba(text.value));
+				var read = readRgba(text.value, f.dvar);
+				text.classList.toggle("is-invalid", read === null);
+				if (read === null) { return; }
+				state[f.dvar] = read.map(fmt).join(" ");
+				picker.value = toHex(read);
 				update();
 			});
 			text.addEventListener("blur", function ()
 			{
-				if (!text.classList.contains("is-invalid")) { return; }
 				text.classList.remove("is-invalid");
 				text.value = state[f.dvar];
 			});
@@ -922,12 +929,10 @@
 	// from the dvars tab's data); a field the data has no default for keeps its own.
 	function resetToEngine()
 	{
-		var engine = {};
-		(window.COD4_DVAR_SUBSET || window.COD4_DVARS || []).forEach(function (e) { engine[e.n.toLowerCase()] = e; });
 		for (var i = 0; i < FIELDS.length; i++)
 		{
 			var f = FIELDS[i];
-			var e = engine[f.dvar.toLowerCase()];
+			var e = engine(f.dvar);
 			var d = e ? e.d : undefined;
 			if (f.kind === "num" || f.kind === "bool")
 			{
@@ -954,6 +959,7 @@
 
 		if (controlsBox === null || screenBox === null || outBind === null) { return; }
 
+		applyEngineLimits();
 		resetState();
 		buildControls();
 		buildPresets();
@@ -976,14 +982,13 @@
 		if (typeof window.ResizeObserver === "function")
 		{
 			var lastWidth = previewBox.clientWidth;
-			previewWatcher = new window.ResizeObserver(function ()
+			new window.ResizeObserver(function ()
 			{
 				// fitPreview sets the height, so react to width alone or it loops
 				if (previewBox.clientWidth === lastWidth) { return; }
 				lastWidth = previewBox.clientWidth;
 				fitPreview();
-			});
-			previewWatcher.observe(previewBox);
+			}).observe(previewBox);
 		}
 
 		var reset = document.getElementById("sb-reset");

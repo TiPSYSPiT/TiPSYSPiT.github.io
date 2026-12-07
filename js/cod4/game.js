@@ -12,12 +12,13 @@ window.GAMES.push({
 	// the tab bar: alphabetical by label (case-insensitive), FAQ last; the first opens for #cod4
 	tabs: [
 		{ id: "tab-checker", panel: "panel-checker", label: "config checker", slug: "config-checker",
-			scripts: ["js/cod4/checkcfg.js"] },
+			scripts: ["js/cod4/configcheck.js"] },
 		{ id: "tab-demos", panel: "panel-demos", label: "demo viewer", slug: "demos" },
 		{ id: "tab-dvars", panel: "panel-dvars", label: "dvars", slug: "dvars",
 			scripts: ["js/shared/dvar-table.js", "js/cod4/dvars-data.js", "js/cod4/dvars.js"] },
 		{ id: "tab-ft", panel: "panel-ft", label: "filmtweaks", slug: "filmtweaks",
-			scripts: ["js/shared/decimal.js", "js/cod4/dvars-subset.js", "js/cod4/filmtweaks-360.js", "js/cod4/filmtweaks.js"] },
+			scripts: ["css/filmtweaks.css", "js/shared/decimal.js", "js/cod4/dvars-subset.js", "js/cod4/filmtweaks-360.js",
+				"js/cod4/filmtweaks.js"] },
 		{ id: "tab-killfeed", panel: "panel-killfeed", label: "killfeed colors", slug: "killfeed-colors",
 			scripts: ["js/shared/decimal.js", "js/cod4/killfeed-icons.js", "js/cod4/killfeed.js"] },
 		{ id: "tab-mm", panel: "panel-mm", label: "minimap generator", slug: "minimap-generator",

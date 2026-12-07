@@ -13,7 +13,8 @@
 
 	var IMAGES = "assets/cod2/maps/";
 	var NATIONS = { american: "American", british: "British", russian: "Russian", german: "German" };
-	var TACTICS_SCRIPTS = ["js/cod2/name-data.js", "js/cod2/grenades-data.js", "js/cod2/tactics-data.js",
+	// (the board's style sheet first: js/shared/loader.js waits for it like a script)
+	var TACTICS_SCRIPTS = ["css/tactics.css", "js/cod2/name-data.js", "js/cod2/grenades-data.js", "js/cod2/tactics-data.js",
 		"js/cod2/tactics.js"];
 
 	var maps = [];
@@ -45,7 +46,7 @@
 		}
 		if (map.images.radar)
 		{
-			notes.push("zPAM has a radar for this map; in game it is turned by " + map.radarRotation + "°.");
+			notes.push("zPAM has a radar for this map" + (map.radarRotation ? "; in game it is turned by " + map.radarRotation + "°." : "."));
 		}
 		return notes;
 	}
@@ -85,6 +86,8 @@
 		body.textContent = "";
 		dialog.querySelector(".m2-dialog-title").textContent = map.name;
 
+		// The loading screen is shown 4:3, as the game stretches it, whatever the
+		// file's own shape (the game's image is square): .m2-large in style.css.
 		var large = el("img", "m2-large");
 		large.src = IMAGES + map.images.loadscreen;
 		large.alt = "Loading screen of " + map.name;
@@ -162,7 +165,6 @@
 				{
 					image.src = IMAGES + v[1];
 					image.alt = v[0] + " of " + map.name;
-					image.classList.toggle("is-radar", v[0] !== "Top-down");
 					caption.textContent = v[2];
 					shown = v[3];
 					[].forEach.call(switcher.children, function (x)
@@ -287,6 +289,25 @@
 		window.COD2_UI.delegateCopy(dialog, null);
 		searchBox.addEventListener("input", applyFilter);
 		searchBox.addEventListener("search", applyFilter);
+		// Another tab or game (a click, back, forward, a link): the detail and
+		// the tactics board go, so neither stays open over the other tab. tabs.js
+		// fires "tabchange" on the shown tab bar after it switched the panels.
+		var panel = document.getElementById("panel-cod2-maps");
+		document.addEventListener("tabchange", function ()
+		{
+			if (panel === null || !panel.hidden)
+			{
+				return;
+			}
+			if (window.COD2_TACTICS)
+			{
+				window.COD2_TACTICS.close();
+			}
+			if (dialog.open || dialog.hasAttribute("open"))
+			{
+				closeDetail();
+			}
+		});
 		applyFilter();
 	}
 

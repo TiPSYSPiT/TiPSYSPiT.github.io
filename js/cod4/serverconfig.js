@@ -12,10 +12,7 @@
 	"use strict";
 
 	var el = window.UI.el;
-	var copyText = window.UI.copyText;
 	var setHint = function () {};
-
-	var COPIED_RESET_MS = 1200;
 
 	var SECTIONS = [
 		{
@@ -68,10 +65,10 @@
 		{
 			title: "Connection limits",
 			lines: [
-				{ code: 'set sv_minPing "0"', desc: "Lowest ping allowed on connect, 0 to 999. 0 means no limit." },
-				{ code: 'set sv_maxping "0"', desc: "Highest ping allowed on connect, 0 to 999. Default 0, so no limit." },
+				{ code: 'set sv_minPing "0"', desc: "Lowest ping allowed on connect, 0 to 999 (CoD4X: 0 to 1000). 0 means no limit." },
+				{ code: 'set sv_maxping "0"', desc: "Highest ping allowed on connect, 0 to 999 (CoD4X: 0 to 1000). Default 0, so no limit." },
 				{ code: 'set sv_maxRate "25000"', desc: "Bandwidth ceiling per client. Stock: default 5000, maximum 25000. CoD4X: default and maximum 100000, so 25000 lowers it there." },
-				{ code: 'set sv_fps "20"', desc: "Server tick rate, 10 to 1000. Default 20." }
+				{ code: 'set sv_fps "20"', desc: "Server tick rate, 10 to 1000 (CoD4X: 1 to 250). Default 20." }
 			],
 			note: "sv_fps also caps what a client's snaps setting can reach. Promod X lists " +
 				"increased network rates among its changes, so a Promod server will not be " +
@@ -99,9 +96,9 @@
 		{
 			title: "Anti-cheat",
 			lines: [
-				{ code: 'set sv_cheats "0"', desc: "Cheat-protected dvars. Off for anything competitive." },
+				{ code: 'set sv_cheats "0"', desc: "Cheat-protected dvars. Off for anything competitive. Read-only on stock 1.7: only the game itself sets it, so the line does nothing there. CoD4X registers it without the read-only flag." },
 				{ code: 'set sv_pure "1"', desc: "Refuse clients with modified iwd files. Default on." },
-				{ code: 'set sv_punkbuster "0"', desc: "PunkBuster. Default on. CoD4X only takes it at start: put +set sv_punkbuster 0 on the command line." },
+				{ code: 'set sv_punkbuster "0"', desc: "PunkBuster. Default on. Only taken at start, on stock 1.7 as on CoD4X: put +set sv_punkbuster 0 on the command line." },
 				{ code: 'set sv_disableClientConsole "0"', desc: "Take the console away from clients. Default off." },
 				{ code: 'set g_no_script_spam "1"', desc: "Silence script debug output. Default off." },
 				{ code: 'set g_banIPs ""', desc: "Comma separated list of banned addresses." }
@@ -130,7 +127,7 @@
 		{
 			title: "Gameplay",
 			lines: [
-				{ code: 'set g_antilag "1"', desc: "Lag compensation on weapon hits. Default on." },
+				{ code: 'set g_antilag "1"', desc: "Lag compensation on weapon hits. Default on. Read-only on stock 1.7: only the game itself sets it, so the line does nothing there. On CoD4X it can be set." },
 				{ code: 'set g_compassShowEnemies "0"', desc: "Enemies permanently on the compass. Default off. Cheat protected: it only changes with sv_cheats 1." }
 			]
 		},
@@ -305,18 +302,7 @@
 		var button = event.target.closest ? event.target.closest(".sc-copy") : null;
 		if (button === null) { return; }
 
-		var block = button.getAttribute("data-command");
-		copyText(block).then(function ()
-		{
-			window.clearTimeout(button.resetTimer);
-			button.textContent = "Copied";
-			button.classList.add("is-copied");
-			button.resetTimer = window.setTimeout(function ()
-			{
-				button.textContent = "Copy block";
-				button.classList.remove("is-copied");
-			}, COPIED_RESET_MS);
-		}, function ()
+		window.UI.copyButton(button, button.getAttribute("data-command"), function ()
 		{
 			setHint("Could not copy — select the lines and copy manually.", true);
 		});

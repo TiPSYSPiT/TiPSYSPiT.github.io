@@ -191,8 +191,11 @@
 	var CHANNELS = ["red", "green", "blue"];
 
 	// Presets, in the order of the list: six suggestions that set the film
-	// values and leave r_gamma alone, then TiPSY's and four examples that set
-	// every dvar, r_gamma too. A preset goes to every map.
+	// values and leave r_gamma alone, then four made for seeing enemies (lifted
+	// shadows, full colors, highlights pressed together rather than cut; each
+	// curve rises all the way, so nothing turns over), TiPSY's and four
+	// examples - these nine set every dvar, r_gamma too. A preset goes to
+	// every map.
 	var PRESETS = [
 		{ name: "Stock", desc: "Tweaks off: every map with its own film colors.",
 			v: { useTweaks: 0, enable: 0, brightness: 0, contrast: 1.4, desat: 0.2, invert: 0,
@@ -213,6 +216,18 @@
 		{ name: "Warm", desc: "Golden light, a little less saturated.",
 			v: { useTweaks: 1, enable: 1, brightness: 0.16, contrast: 1.4, desat: 0.1, invert: 0,
 				light: [1.15, 1.05, 0.9], dark: [1.2, 1.05, 0.85] } },
+		{ name: "Clear", desc: "Brighter shadows on every map, natural colors, no tint.",
+			v: { useTweaks: 1, enable: 1, brightness: 0.26, contrast: 1.6, desat: 0, invert: 0,
+				light: [0.75, 0.75, 0.75], dark: [1.13, 1.13, 1.13], gamma: 1.1 } },
+		{ name: "Shadow Lift", desc: "The brightest shadows, for dark corners; paler in full sun.",
+			v: { useTweaks: 1, enable: 1, brightness: 0.24, contrast: 1.6, desat: 0, invert: 0,
+				light: [0.75, 0.75, 0.75], dark: [1.22, 1.22, 1.22], gamma: 1.2 } },
+		{ name: "Cool Shadows", desc: "Clear with blue shadows, so warm tones stand out.",
+			v: { useTweaks: 1, enable: 1, brightness: 0.26, contrast: 1.6, desat: 0, invert: 0,
+				light: [0.76, 0.75, 0.71], dark: [1.04, 1.13, 1.31], gamma: 1.1 } },
+		{ name: "Warm Punch", desc: "Warm and sunlit, the most contrast of the four.",
+			v: { useTweaks: 1, enable: 1, brightness: 0.29, contrast: 1.7, desat: 0, invert: 0,
+				light: [0.82, 0.78, 0.69], dark: [0.98, 0.93, 0.85], gamma: 1.2 } },
 		{ name: "TiPSY's", desc: "Cool highlights, strong contrast, a little brighter.",
 			v: { useTweaks: 1, enable: 1, brightness: 0.18, contrast: 1.8, desat: 0, invert: 0,
 				light: [0.55, 0.7, 0.8], dark: [1.55, 1.55, 2], gamma: 1.2 } },
@@ -262,7 +277,10 @@
 	var allKey = "F3";          // bind key of the one all-maps bind
 	var allName = "";           // console name of the all-maps bind ("" = the default, ALL_MAPS)
 	var keys = {};              // map id -> bind key of the per-map setup
-	var sunChoice = "stock";    // Promod's sunlight setting: "1.2", "stock" or "off" (one for every map)
+	// Promod's sunlight setting: "1.2", "stock" or "off" (one for every map).
+	// The tab starts where a new Promod player does: 1.2 (PROMOD_SUNLIGHT 0).
+	var DEFAULT_SUN = "1.2";
+	var sunChoice = DEFAULT_SUN;
 	var composites = [];        // renderer keys of start views drawn with another sunlight
 	var names = {};             // map id -> console name of its bind ("" = the default, e.g. BACKLOT)
 	// Whether a map was given values of its own (with All maps off). Until
@@ -452,31 +470,174 @@
 		var key = id + "@" + f.toFixed(5);
 		if (!renderer.has(key))
 		{
-			var read = function (img)
-			{
-				var c = document.createElement("canvas");
-				c.width = IMAGE_W;
-				c.height = IMAGE_H;
-				var g = c.getContext("2d", { willReadFrequently: true });
-				g.drawImage(img, 0, 0, IMAGE_W, IMAGE_H);
-				return { canvas: c, ctx: g, data: g.getImageData(0, 0, IMAGE_W, IMAGE_H) };
-			};
-			var lit = read(images[id]);
-			var dark = read(images[off]).data.data;
-			var px = lit.data.data;
-			for (var i = 0; i < px.length; i += 4)
-			{
-				for (var c = 0; c < 3; c++)
-				{
-					px[i + c] = Math.round(dark[i + c] + f * (px[i + c] - dark[i + c]));
-				}
-			}
-			lit.ctx.putImageData(lit.data, 0, 0);
-			renderer.upload(key, lit.canvas);
-			takeSample(key, lit.canvas);
+			var mixed = mixSun(images[id], images[off], f, IMAGE_W, IMAGE_H);
+			renderer.upload(key, mixed);
+			takeSample(key, mixed);
 			composites.push(key);
 		}
 		return { key: key, sunPending: false };
+	}
+
+	// A view with another sunlight: the picture without sun plus f times the
+	// sun's share, per pixel, into an 8 bit picture as the game's frame.
+	function mixSun(litImage, offImage, f, w, h)
+	{
+		var read = function (img)
+		{
+			var c = document.createElement("canvas");
+			c.width = w;
+			c.height = h;
+			var g = c.getContext("2d", { willReadFrequently: true });
+			g.drawImage(img, 0, 0, w, h);
+			return { canvas: c, ctx: g, data: g.getImageData(0, 0, w, h) };
+		};
+		var lit = read(litImage);
+		var dark = read(offImage).data.data;
+		var px = lit.data.data;
+		for (var i = 0; i < px.length; i += 4)
+		{
+			for (var c = 0; c < 3; c++)
+			{
+				px[i + c] = Math.round(dark[i + c] + f * (px[i + c] - dark[i + c]));
+			}
+		}
+		lit.ctx.putImageData(lit.data, 0, 0);
+		return lit.canvas;
+	}
+
+	/* ---------- the spots' small pictures ---------- */
+
+	// The spot buttons show each spot with your settings. A start view is
+	// about 1 MB (lossless), so the four spots not shown are drawn from small
+	// copies instead: assets/cod4/filmtweaks/<map>_spots.js, one script per map
+	// with every spot's view with and without sun, 192 x 104. A spot that was
+	// shown is drawn from its start view, which is loaded then.
+	var SPOT_SRC_W = 192;
+	var SPOT_SRC_H = 104;
+	var spotImages = {};        // map id -> { spot id: [Image with sun, Image without] }
+	var spotLoading = {};       // map id -> true while its script loads
+	var spotFailed = {};        // map id -> true: no small copies, the start views are loaded instead
+	var spotKeys = [];          // renderer keys of small copies
+
+	function loadSpotThumbs(mapId)
+	{
+		if (spotImages[mapId] || spotLoading[mapId] || spotFailed[mapId])
+		{
+			return;
+		}
+		spotLoading[mapId] = true;
+		var round = imageRound;
+		var failed = function ()
+		{
+			if (round !== imageRound)
+			{
+				return;
+			}
+			spotLoading[mapId] = false;
+			spotFailed[mapId] = true;
+			loadImages();               // (the start views of the other spots, as without small copies)
+		};
+		var script = document.createElement("script");
+		script.src = IMAGE_DIR + mapId + "_spots.js";
+		script.onload = function ()
+		{
+			var set = window.FILMTWEAK_SPOTS && window.FILMTWEAK_SPOTS[mapId];
+			script.parentNode.removeChild(script);
+			if (window.FILMTWEAK_SPOTS)
+			{
+				delete window.FILMTWEAK_SPOTS[mapId];
+			}
+			if (round !== imageRound)
+			{
+				return;
+			}
+			var complete = set && SPOTS.every(function (spot)
+			{
+				return Array.isArray(set[spot.id]) && set[spot.id].length === 2;
+			});
+			if (!complete)
+			{
+				failed();
+				return;
+			}
+			var loaded = {};
+			var left = SPOTS.length * 2;
+			var bad = false;
+			SPOTS.forEach(function (spot)
+			{
+				loaded[spot.id] = set[spot.id].map(function (url)
+				{
+					var img = new Image();
+					img.onload = img.onerror = function (event)
+					{
+						bad = bad || event.type === "error";
+						if (--left > 0 || round !== imageRound)
+						{
+							return;
+						}
+						if (bad)
+						{
+							failed();
+							return;
+						}
+						spotLoading[mapId] = false;
+						spotImages[mapId] = loaded;
+						spotKey = "";
+						schedule();
+					};
+					img.src = url;
+					return img;
+				});
+			});
+		};
+		script.onerror = function ()
+		{
+			script.parentNode.removeChild(script);
+			failed();
+		};
+		document.head.appendChild(script);
+	}
+
+	// The renderer key a spot's button is drawn from (null while it loads):
+	// the shown spot's start view, a visited spot's start view when it is
+	// there with the chosen sunlight, else the small copy.
+	function spotThumbOf(mapId, spot)
+	{
+		if (renderer === null)
+		{
+			return null;
+		}
+		var id = imageId(mapId, spot);
+		if ((mapId === view.map && spot === view.spot) || spotFailed[mapId])
+		{
+			return flatOf(mapId, spot).key;
+		}
+		var f = sunFactor(mapId);
+		var at = f === 1 ? "" : "@" + f.toFixed(5);
+		if (renderer.has(id) && (f === 1 || renderer.has(id + at) || images[offId(id)]))
+		{
+			return flatOf(mapId, spot).key;
+		}
+		var pair = spotImages[mapId] && spotImages[mapId][spot];
+		if (!pair)
+		{
+			return null;
+		}
+		var key = "s:" + id + at;
+		if (!renderer.has(key))
+		{
+			if (f === 1)
+			{
+				renderer.upload(key, pair[0], SPOT_SRC_W, SPOT_SRC_H);
+				spotKeys.push(key);
+			}
+			else
+			{
+				renderer.upload(key, mixSun(pair[0], pair[1], f, SPOT_SRC_W, SPOT_SRC_H), SPOT_SRC_W, SPOT_SRC_H);
+				composites.push(key);
+			}
+		}
+		return key;
 	}
 
 	// Another sunlight: the pictures drawn for the last one go.
@@ -697,79 +858,108 @@
 			{
 				if (textures[id])
 				{
-					gl.deleteTexture(textures[id]);
+					gl.deleteTexture(textures[id].tex);
 					delete textures[id];
 				}
 			},
 			// From the pixels a 2D canvas decodes, not from the image itself:
 			// the GPU's own decode of a webp can be a level off here and there,
 			// which a strong contrast multiplies.
-			upload: function (id, img)
+			// (w x h: the picture's size; a start view's when left out)
+			upload: function (id, img, w, h)
 			{
+				w = w || IMAGE_W;
+				h = h || IMAGE_H;
 				var tmp = document.createElement("canvas");
-				tmp.width = IMAGE_W;
-				tmp.height = IMAGE_H;
+				tmp.width = w;
+				tmp.height = h;
 				var tctx = tmp.getContext("2d");
-				tctx.drawImage(img, 0, 0, IMAGE_W, IMAGE_H);
-				var pixels = tctx.getImageData(0, 0, IMAGE_W, IMAGE_H);
+				tctx.drawImage(img, 0, 0, w, h);
+				var pixels = tctx.getImageData(0, 0, w, h);
 				var tex = gl.createTexture();
 				gl.bindTexture(gl.TEXTURE_2D, tex);
 				gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
 				gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
 				gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-				gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, IMAGE_W, IMAGE_H, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+				gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE,
 					new Uint8Array(pixels.data.buffer));
 				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-				textures[id] = tex;
+				textures[id] = { tex: tex, w: w, h: h };
 			},
-			draw: function (id, pass, clip)
+			// The pass at w x h, never below the picture's own size (a smaller
+			// copy is scaled down from that afterwards): on a large or dense
+			// screen the pass then runs at the size shown, as the game's does.
+			// -> where the result is on the canvas, for drawImage().
+			draw: function (id, pass, clip, w, h)
 			{
 				var k = pass.k;
-				gl.viewport(0, 0, IMAGE_W, IMAGE_H);
-				gl.bindTexture(gl.TEXTURE_2D, textures[id]);
+				var t = textures[id];
+				w = Math.max(t.w, Math.round(w || t.w));
+				h = Math.max(t.h, Math.round(h || t.h));
+				// the canvas only grows: a change of size clears it and its buffer is made anew
+				if (canvas.width < w || canvas.height < h)
+				{
+					canvas.width = Math.max(canvas.width, w);
+					canvas.height = Math.max(canvas.height, h);
+				}
+				gl.viewport(0, 0, w, h);
+				gl.bindTexture(gl.TEXTURE_2D, t.tex);
 				gl.uniform4f(u.u_bias, k.bias, k.bias, k.bias, k.w);
 				gl.uniform3f(u.u_base, k.base[0], k.base[1], k.base[2]);
 				gl.uniform3f(u.u_delta, k.delta[0], k.delta[1], k.delta[2]);
 				gl.uniform1f(u.u_gamma, pass.gammaExp);
 				gl.uniform1f(u.u_clip, clip ? 1 : 0);
 				gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-				return canvas;
+				// (WebGL's rows run upwards: the viewport is the canvas's bottom left)
+				return { canvas: canvas, x: 0, y: canvas.height - h, w: w, h: h };
 			}
 		};
 	}
 
-	// Without WebGL the same pass runs per pixel on a half size copy.
+	// Without WebGL the same pass runs per pixel, at the picture's own size.
 	function makeCpuRenderer()
 	{
-		var W = IMAGE_W / 2;
-		var H = IMAGE_H / 2;
-		var canvas = document.createElement("canvas");
-		canvas.width = W;
-		canvas.height = H;
-		var ctx = canvas.getContext("2d");
-		var sources = {};
-		var out = ctx.createImageData(W, H);
+		var sources = {};           // id -> { data, w, h }
+		var buffers = {};           // "w x h" -> { canvas, ctx, out }: one per picture size
+
+		function bufferFor(w, h)
+		{
+			var key = w + "x" + h;
+			if (!buffers[key])
+			{
+				var canvas = document.createElement("canvas");
+				canvas.width = w;
+				canvas.height = h;
+				var ctx = canvas.getContext("2d");
+				buffers[key] = { canvas: canvas, ctx: ctx, out: ctx.createImageData(w, h) };
+			}
+			return buffers[key];
+		}
 
 		return {
-			canvas: canvas,
+			canvas: bufferFor(IMAGE_W, IMAGE_H).canvas,
 			has: function (id) { return sources.hasOwnProperty(id); },
 			drop: function (id) { delete sources[id]; },
-			upload: function (id, img)
+			upload: function (id, img, w, h)
 			{
+				w = w || IMAGE_W;
+				h = h || IMAGE_H;
 				var tmp = document.createElement("canvas");
-				tmp.width = W;
-				tmp.height = H;
+				tmp.width = w;
+				tmp.height = h;
 				var tctx = tmp.getContext("2d");
-				tctx.drawImage(img, 0, 0, W, H);
-				sources[id] = tctx.getImageData(0, 0, W, H).data;
+				tctx.drawImage(img, 0, 0, w, h);
+				sources[id] = { data: tctx.getImageData(0, 0, w, h).data, w: w, h: h };
 			},
 			draw: function (id, pass, clip)
 			{
-				var src = sources[id];
-				var dst = out.data;
+				var source = sources[id];
+				var buffer = bufferFor(source.w, source.h);
+				var src = source.data;
+				var dst = buffer.out.data;
 				var k = pass.k;
 				var ramp = new Uint8ClampedArray(256);
 				for (var i = 0; i < 256; i++)
@@ -804,10 +994,17 @@
 					}
 					dst[p + 3] = 255;
 				}
-				ctx.putImageData(out, 0, 0);
-				return canvas;
+				buffer.ctx.putImageData(buffer.out, 0, 0);
+				return { canvas: buffer.canvas, x: 0, y: 0, w: source.w, h: source.h };
 			}
 		};
+	}
+
+	// A start view with a pass, onto a 2D canvas at W x H.
+	function paint(ctx, id, pass, clip, W, H)
+	{
+		var r = renderer.draw(id, pass, clip, W, H);
+		ctx.drawImage(r.canvas, r.x, r.y, r.w, r.h, 0, 0, W, H);
 	}
 
 	/* ---------- the numbers under the preview ---------- */
@@ -1027,28 +1224,40 @@
 		{
 			dom.spotHint.textContent = pano === null ? "Start views only: this browser shows no 360° view (WebGL)." :
 				cubeFailed[shownId()] ? "The 360° view could not load; this is its start view." :
+				!cubeWanted() ? (TOUCH ? "Touch the picture to load its 360° view, then drag to look around." :
+					"Point at the picture to load its 360° view, then drag to look around.") :
 				(TOUCH ? "Drag to look around, pinch to zoom." :
 				"Drag to look around · Ctrl + wheel to zoom · arrow keys, + and −");
 		}
 	}
 
-	// The 360 degree view at the canvas's own size on the screen, for a
-	// sharp picture; the flat start view at its own size.
+	// The picture at the canvas's own size on the screen, for a sharp one:
+	// the 360 degree view at any size, the flat start view never below its own.
 	function sizeCanvas(cube)
 	{
-		var w = IMAGE_W;
-		var h = IMAGE_H;
-		if (cube)
-		{
-			var dpr = Math.min(2, window.devicePixelRatio || 1);
-			w = Math.min(2560, Math.max(320, Math.round(dom.canvas.clientWidth * dpr)));
-			h = Math.round(w * IMAGE_H / IMAGE_W);
-		}
+		var dpr = Math.min(2, window.devicePixelRatio || 1);
+		var w = Math.min(2560, Math.max(cube ? 320 : IMAGE_W, Math.round(dom.canvas.clientWidth * dpr)));
+		var h = Math.round(w * IMAGE_H / IMAGE_W);
 		if (dom.canvas.width !== w || dom.canvas.height !== h)
 		{
 			dom.canvas.width = w;
 			dom.canvas.height = h;
 			dom.ctx.imageSmoothingQuality = "high";
+		}
+	}
+
+	// A tile of All maps at its own size on the screen, between half the
+	// picture's size and the whole.
+	function sizeTile(tile)
+	{
+		var dpr = Math.min(2, window.devicePixelRatio || 1);
+		var w = Math.min(IMAGE_W, Math.max(IMAGE_W / 2, Math.round(tile.canvas.clientWidth * dpr)));
+		var h = Math.round(w * IMAGE_H / IMAGE_W);
+		if (tile.canvas.width !== w || tile.canvas.height !== h)
+		{
+			tile.canvas.width = w;
+			tile.canvas.height = h;
+			tile.ctx.imageSmoothingQuality = "high";
 		}
 	}
 
@@ -1072,8 +1281,8 @@
 				{
 					return;
 				}
-				tile.ctx.drawImage(renderer.draw(tileId, passFor(map.id, false), view.clip), 0, 0,
-					tile.canvas.width, tile.canvas.height);
+				sizeTile(tile);
+				paint(tile.ctx, tileId, passFor(map.id, false), view.clip, tile.canvas.width, tile.canvas.height);
 			});
 			updateSummary();
 		}
@@ -1097,18 +1306,18 @@
 			var H = dom.canvas.height;
 			if (view.mode === "split")
 			{
-				ctx.drawImage(renderer.draw(id, passFor(view.map, true), view.clip), 0, 0, W, H);
+				paint(ctx, id, passFor(view.map, true), view.clip, W, H);
 				var x = Math.round(W * view.split);
 				ctx.save();
 				ctx.beginPath();
 				ctx.rect(x, 0, W - x, H);
 				ctx.clip();
-				ctx.drawImage(renderer.draw(id, passFor(view.map, false), view.clip), 0, 0, W, H);
+				paint(ctx, id, passFor(view.map, false), view.clip, W, H);
 				ctx.restore();
 			}
 			else
 			{
-				ctx.drawImage(renderer.draw(id, passFor(view.map, false), view.clip), 0, 0, W, H);
+				paint(ctx, id, passFor(view.map, false), view.clip, W, H);
 			}
 		}
 		updateNote();
@@ -1200,20 +1409,35 @@
 				renderer.drop(id);
 			}
 		});
+		spotKeys.forEach(function (key)
+		{
+			if (renderer !== null)
+			{
+				renderer.drop(key);
+			}
+		});
+		spotKeys = [];
+		spotImages = {};
+		spotLoading = {};
 		images = {};
 		loading = {};
 		spotKey = "";
 		thumbKey = "";
 	}
 
-	// The start views needed now, one after another: the shown spot, the
-	// other spots of the shown map (their buttons), and in All maps the shown
-	// spot on the other maps (the grid and its numbers); only that view shows
-	// them, so they load when it opens.
+	// The start views needed now, one after another: the shown spot, and in
+	// All maps the shown spot on the other maps (the grid and its numbers);
+	// only that view shows them, so they load when it opens. The other spots
+	// of the shown map (their buttons) come as small copies in one script
+	// (loadSpotThumbs); only where that is missing, as start views here.
 	function loadImages()
 	{
 		var order = [shownId()];
-		SPOTS.forEach(function (spot) { order.push(imageId(view.map, spot.id)); });
+		loadSpotThumbs(view.map);
+		if (spotFailed[view.map])
+		{
+			SPOTS.forEach(function (spot) { order.push(imageId(view.map, spot.id)); });
+		}
 		if (view.mode === "grid")
 		{
 			MAPS.forEach(function (map) { order.push(imageId(map.id, view.spot)); });
@@ -1248,16 +1472,79 @@
 		return Math.min(pano.maxFace, smallDevice() ? 1024 : 2048);
 	}
 
+	// A 360 degree view is 7 to 9 MB to fetch and about 130 MB on the graphics
+	// card, and many visits only change values: it loads once it is wanted -
+	// the pointer, a finger or the keyboard reaches the picture - or at once
+	// where the picture is shown larger than the flat start view holds (a
+	// large or dense screen), so nothing is ever shown less sharp than before.
+	var wantCube = false;
+
+	function cubeWanted()
+	{
+		if (wantCube)
+		{
+			return true;
+		}
+		var dpr = Math.min(2, window.devicePixelRatio || 1);
+		return dom.canvas.clientWidth * dpr > IMAGE_W;
+	}
+
+	function askForCube()
+	{
+		if (!wantCube)
+		{
+			wantCube = true;
+			if (started)
+			{
+				loadCube();
+				schedule();
+			}
+		}
+	}
+
 	// The shown spot's 360 degree view, when it is drawn, and with another
 	// sunlight the same view without sun: loaded on demand, the last few kept.
 	function loadCube()
 	{
+		if (pano === null || !cubeWanted())
+		{
+			return;
+		}
 		loadCubeOf(shownId());
 		if (sunFactor(view.map) !== 1)
 		{
 			loadCubeOf(offId(shownId()));
 		}
 	}
+
+	// The six faces' data URLs of a 360 degree view, from its script: then(urls),
+	// null when it could not load. A <script>, not fetch(): that also works
+	// from disk.
+	function fetchCube(id, then)
+	{
+		var script = document.createElement("script");
+		script.src = CUBE_DIR + id + ".js";
+		script.onload = function ()
+		{
+			var urls = window.FILMTWEAK_CUBES && window.FILMTWEAK_CUBES[id];
+			script.parentNode.removeChild(script);
+			if (window.FILMTWEAK_CUBES)
+			{
+				delete window.FILMTWEAK_CUBES[id];      // (the data URLs are not needed once on the card)
+			}
+			then(urls && urls.length === 6 ? urls : null);
+		};
+		script.onerror = function ()
+		{
+			script.parentNode.removeChild(script);
+			then(null);
+		};
+		document.head.appendChild(script);
+	}
+
+	// A face of a view without sun that is the lit view's face, bit for bit
+	// (a place the sun does not reach), is stored once: as this word.
+	var SAME_FACE = "same";
 
 	function loadCubeOf(id)
 	{
@@ -1304,59 +1591,47 @@
 			}
 			schedule();
 		};
-		var script = document.createElement("script");
-		script.src = CUBE_DIR + id + ".js";
-		script.onload = function ()
+		// onto the card a strip at a time, so the page keeps drawing; the
+		// faces are decoded off the page's own thread where the browser can
+		// (filmtweaks-360.js)
+		var send = function (urls)
 		{
-			var urls = window.FILMTWEAK_CUBES && window.FILMTWEAK_CUBES[id];
-			script.parentNode.removeChild(script);
-			if (!urls || urls.length !== 6)
+			if (round !== cubeRound)
+			{
+				return;
+			}
+			try
+			{
+				pano.upload(id, urls, faceSize(), finish);
+			}
+			catch (err)
+			{
+				finish(false);
+			}
+		};
+		fetchCube(id, function (urls)
+		{
+			if (urls === null)
 			{
 				finish(false);
 				return;
 			}
-			delete window.FILMTWEAK_CUBES[id];          // (the data URLs are not needed once on the card)
-			var left = 6;
-			var bad = false;
-			var faces = urls.map(function (url)
+			if (urls.indexOf(SAME_FACE) === -1)
 			{
-				var img = new Image();
-				img.onload = img.onerror = function (event)
+				send(urls);
+				return;
+			}
+			// (the lit view's script is in the browser's cache: it is shown already)
+			fetchCube(id.replace(/_sunoff$/, ""), function (lit)
+			{
+				if (lit === null || lit.indexOf(SAME_FACE) !== -1)
 				{
-					bad = bad || event.type === "error";
-					if (--left === 0)
-					{
-						if (bad)
-						{
-							finish(false);
-							return;
-						}
-						// onto the card a strip at a time, so the page keeps
-						// drawing (filmtweaks-360.js)
-						if (round !== cubeRound)
-						{
-							return;
-						}
-						try
-						{
-							pano.upload(id, faces, faceSize(), finish);
-						}
-						catch (err)
-						{
-							finish(false);
-						}
-					}
-				};
-				img.src = url;
-				return img;
+					finish(false);
+					return;
+				}
+				send(urls.map(function (url, i) { return url === SAME_FACE ? lit[i] : url; }));
 			});
-		};
-		script.onerror = function ()
-		{
-			script.parentNode.removeChild(script);
-			finish(false);
-		};
-		document.head.appendChild(script);
+		});
 		schedule();
 	}
 
@@ -2217,7 +2492,9 @@
 	// themselves never do.
 	var THUMB_W = 192;
 	var THUMB_H = 103;
+	var THUMB_BUDGET_MS = 5;    // time for thumbnails in one frame
 	var thumbKey = "";
+	var thumbQueue = [];        // the presets whose thumbnail is still to be drawn for thumbKey
 
 	function drawThumbs()
 	{
@@ -2229,21 +2506,35 @@
 			return;
 		}
 		var key = [id, values.gamma, view.promod, view.gamma].join("|");
-		if (key === thumbKey)
+		if (key !== thumbKey)
 		{
-			return;
+			thumbKey = key;
+			thumbQueue = PRESETS.slice();
 		}
-		thumbKey = key;
-		PRESETS.forEach(function (preset)
+		// A few per frame, so a change that redraws them all (r_gamma, a switch
+		// under the preview) never holds the preview itself up: copying each
+		// out of the WebGL canvas takes Firefox several milliseconds.
+		var clock = window.performance && window.performance.now ? window.performance : null;
+		var t0 = clock ? clock.now() : 0;
+		while (thumbQueue.length > 0)
 		{
+			var preset = thumbQueue.shift();
 			var settings = switchesOn(copyKeys(preset.v, allKeys()), preset.v);
 			if (!settings.hasOwnProperty("gamma"))
 			{
 				settings.gamma = values.gamma;
 			}
 			var pass = passWith(settings, map, settings.useTweaks === 1);
-			preset.ctx.drawImage(renderer.draw(id, pass, false), 0, 0, THUMB_W, THUMB_H);
-		});
+			paint(preset.ctx, id, pass, false, THUMB_W, THUMB_H);
+			if (clock === null || clock.now() - t0 > THUMB_BUDGET_MS)
+			{
+				break;
+			}
+		}
+		if (thumbQueue.length > 0)
+		{
+			schedule();
+		}
 	}
 
 	// The spots' buttons: each start view with your settings.
@@ -2258,7 +2549,7 @@
 			return;
 		}
 		var pass = passFor(view.map, false);
-		var have = SPOTS.map(function (spot) { return flatOf(view.map, spot.id).key || "-"; }).join(",");
+		var have = SPOTS.map(function (spot) { return spotThumbOf(view.map, spot.id) || "-"; }).join(",");
 		var key = [view.map, have, JSON.stringify(pass)].join("|");
 		if (key === spotKey)
 		{
@@ -2267,11 +2558,11 @@
 		spotKey = key;
 		SPOTS.forEach(function (spot, i)
 		{
-			var id = flatOf(view.map, spot.id).key;
+			var id = spotThumbOf(view.map, spot.id);
 			var ctx = dom.spotButtons[i].ctx;
 			if (id)
 			{
-				ctx.drawImage(renderer.draw(id, pass, false), 0, 0, SPOT_W, SPOT_H);
+				paint(ctx, id, pass, false, SPOT_W, SPOT_H);
 			}
 			else
 			{
@@ -2734,7 +3025,9 @@
 		}
 		if (clamped.length)
 		{
-			msg += " Kept within the game's limits: " + clamped.join(", ") + ".";
+			// (the game does not clamp: Dvar_SetVariant refuses the value and keeps the old one)
+			msg += " Outside the game's limits, where the game ignores the line as written; shown at the " +
+				"nearest allowed value: " + clamped.join(", ") + ".";
 		}
 		if (bad.length)
 		{
@@ -3197,8 +3490,14 @@
 			var reach = event.pointerType === "mouse" ? 14 : 26;
 			return Math.abs(event.clientX - (rect.left + view.split * rect.width)) <= reach;
 		};
+		// the 360 degree view loads when the picture is reached (askForCube)
+		["pointerenter", "focus", "touchstart"].forEach(function (type)
+		{
+			stage.addEventListener(type, askForCube, { passive: true });
+		});
 		stage.addEventListener("pointerdown", function (event)
 		{
+			askForCube();
 			if (event.pointerType === "mouse" && event.button !== 0)
 			{
 				return;
@@ -3329,12 +3628,15 @@
 			}
 			event.preventDefault();
 		});
+		// (every view is drawn at its size on the screen; a picture that grew
+		// past its flat start view gets its 360 degree view)
 		window.addEventListener("resize", function ()
 		{
-			if (cubeShown())
+			if (started && !dom.panel.hidden)
 			{
-				schedule();
+				loadCube();
 			}
+			schedule();
 		});
 	}
 
@@ -3377,7 +3679,11 @@
 		var tools = el("div", "ft-spot-tools");
 		var reset = el("button", "btn btn-sm", "Reset view");
 		reset.type = "button";
-		reset.addEventListener("click", resetCam);
+		reset.addEventListener("click", function ()
+		{
+			askForCube();
+			resetCam();
+		});
 		tools.appendChild(reset);
 		dom.spotHint = el("span", "ft-spot-hint");
 		tools.appendChild(dom.spotHint);
@@ -3588,9 +3894,10 @@
 		document.getElementById("ft-reset").addEventListener("click", function ()
 		{
 			showOffHints({});
-			setSun("stock");
+			setSun(DEFAULT_SUN);
 			setValues(startValues());
-			setHint("Reset to the game's defaults, with filmtweaks on (r_filmUseTweaks 1, r_filmTweakEnable 1).");
+			setHint("Reset to the game's defaults, with filmtweaks on (r_filmUseTweaks 1, r_filmTweakEnable 1) " +
+				"and Promod's sunlight for a new player (1.2).");
 		});
 		document.getElementById("ft-random").addEventListener("click", randomize);
 		document.getElementById("ft-finetune").addEventListener("click", fineTune);

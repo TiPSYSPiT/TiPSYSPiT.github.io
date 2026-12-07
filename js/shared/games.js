@@ -17,6 +17,8 @@
  *     panel   id of the panel the tab shows
  *     label   the tab's text
  *     slug    the tab's name in the URL
+ *     aliases names the tab had in the URL before (optional): such a link opens
+ *             the tab and is rewritten to its slug
  *     scripts the tab's own scripts, in the order they run (optional): loaded
  *             by js/shared/tabs.js the first time the tab is shown
  *

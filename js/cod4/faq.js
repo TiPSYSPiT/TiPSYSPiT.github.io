@@ -12,10 +12,7 @@
 	"use strict";
 
 	var el = window.UI.el;
-	var copyText = window.UI.copyText;
 	var setHint = function () {};
-
-	var COPIED_RESET_MS = 1200;
 
 	// KeyboardEvent.code mapped to the name CoD4 binds under, from the keynames
 	// table in cl_keys.cpp. Only keys that produce no character are listed:
@@ -449,7 +446,7 @@
 				// a key name is one word, and a space, quote or semicolon in it
 				// would break the bind apart, so such a key binds nothing either
 				var typed = key.value.trim();
-				var bad = /[\s";]/.test(typed);
+				var bad = window.UI.BIND_KEY_BAD.test(typed);
 				key.classList.toggle("is-invalid", bad);
 				var line = typed === "" || bad ? spec.text : 'bind ' + typed + ' "' + spec.text + '"';
 				code.textContent = line;
@@ -603,18 +600,7 @@
 		var button = event.target.closest ? event.target.closest(".fq-copy") : null;
 		if (button === null) { return; }
 
-		var command = button.getAttribute("data-command");
-		copyText(command).then(function ()
-		{
-			window.clearTimeout(button.resetTimer);
-			button.textContent = "Copied";
-			button.classList.add("is-copied");
-			button.resetTimer = window.setTimeout(function ()
-			{
-				button.textContent = "Copy";
-				button.classList.remove("is-copied");
-			}, COPIED_RESET_MS);
-		}, function ()
+		window.UI.copyButton(button, button.getAttribute("data-command"), function ()
 		{
 			setHint("Could not copy — select the command and copy manually.", true);
 		});

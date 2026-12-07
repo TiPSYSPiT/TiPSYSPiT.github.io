@@ -34,7 +34,6 @@
 
 	var data = window.COD2_NAMES;
 	var chat = null;
-	var keyNames = {};
 	var allies = null;
 
 	var list = null;
@@ -60,10 +59,11 @@
 			notes.stripped = true;
 			text = text.replace(/[";]/g, "");
 		}
-		if (/\/\*[\s\S]*?\*\//.test(text))
+		// a block comment ends at the first */ after its /, so /*/ is a whole one (Cmd_TokenizeString)
+		if (/\/(?=\*)[\s\S]*?\*\//.test(text))
 		{
 			notes.comment = true;
-			text = text.replace(/\/\*[\s\S]*?\*\//g, " ");
+			text = text.replace(/\/(?=\*)[\s\S]*?\*\//g, " ");
 		}
 		var comment = text.search(/\/\/|\/\*/);
 		if (comment !== -1)
@@ -127,10 +127,13 @@
 		return joined;
 	}
 
-	// I_CleanStr: the name without color codes, printable characters only.
+	// The name as the chat shows it: what the server keeps of it (the name
+	// generator's rules, 31 bytes), then I_CleanStr: without color codes (one
+	// pass, so ^^11 leaves ^1), printable ASCII only.
 	function cleanName(name)
 	{
-		return T.stripCodes(name).replace(/[^ -~]/g, "");
+		var kept = T.serverClean(T.clientClean(name, {}), data.rules.maxBytes, {});
+		return kept.replace(/\^[0-9]/g, "").replace(/[^ -~]/g, "");
 	}
 
 	// "" for no bind, null for a usable key, or what is wrong with it.
@@ -144,16 +147,19 @@
 		{
 			return "; ends the command; write the key as SEMICOLON.";
 		}
-		if (key.length === 1)
+		if (key === "\"" || key === " ")
 		{
-			return key === "\"" || key === " " ? "\"" + key + "\" can not be bound this way." : null;
+			return "\"" + key + "\" can not be bound this way.";
 		}
-		// "0x" and two hex digits, lower case as the game reads them (Key_StringToKeynum)
-		if (/^0x[0-9a-f]{2}$/.test(key) || keyNames[key.toUpperCase()])
+		var problem = window.COD2_UI.keyProblem(key);      // js/cod2/ui.js
+		if (problem === "nonascii")
 		{
-			return null;
+			// Cmd_TokenizeString: a character outside plain ASCII is a blank, so the key would be missing
+			var named = window.COD2_UI.keyName(key);
+			return "\"" + key + "\" can not be bound by its character: the game reads characters outside plain ASCII as blanks" +
+				(named ? "; the key's name is " + named + "." : ".");
 		}
-		return "\"" + key + "\" is not a key name (for example F5, MOUSE4, KP_ENTER or a single character).";
+		return problem ? "\"" + key + "\" is not a key name (for example F5, MOUSE4, KP_ENTER or a single character)." : null;
 	}
 
 	// CG_AddToTeamChat: a new line after 90 visible characters, at the last space,
@@ -210,7 +216,7 @@
 		var color = chat.nameColor[team] ? "^" + chat.nameColor[team] : "";
 		var prefix = team === "spectator" ? "(" + chat.text.spectator + ")" :
 			color + (deadBox.checked ? "(" + chat.text.dead + ")" : "");
-		var name = cleanName(nameBox.value) || "Player";
+		var name = cleanName(nameBox.value);
 		// G_Say: say_team of a player without a team (free for all, spectator) goes out as say
 		if (mode === "say_team" && chat.nameColor[team])
 		{
@@ -309,7 +315,11 @@
 			allWarnings.push("^8 and ^9 are the team colors (allies, axis); they change with the teams of the map.");
 		}
 
-		T.draw(canvas, lines.length ? lines : [""], SCALE, allies);
+		var left = T.draw(canvas, lines.length ? lines : [""], SCALE, allies);
+		if (left > 0)
+		{
+			allWarnings.push("The preview shows the first " + (lines.length - left) + " chat lines; " + left + " more are not drawn.");
+		}
 		output.textContent = binds.join("\n");
 
 		var current = active || rows[0];
@@ -417,7 +427,6 @@
 			return;
 		}
 		chat = data.chat;
-		data.keys.names.forEach(function (name) { keyNames[name.toUpperCase()] = true; });
 		palette = document.getElementById("c2-palette");
 		canvas = document.getElementById("c2-canvas");
 		countBox = document.getElementById("c2-count");

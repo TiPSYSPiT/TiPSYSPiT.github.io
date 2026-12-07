@@ -77,6 +77,150 @@
 		"\tgl_FragColor = vec4(u_sun == 1.0 ? lit : dark + u_sun * (lit - dark), 1.0);\n" +
 		"}\n";
 
+	// Decoding a face and reading its pixels back takes 50 to 200 ms: where the
+	// browser can, a worker does it, so the page keeps answering meanwhile. Its
+	// 2D canvas is kept in memory like the page's own, and the pixels are the
+	// same. The worker is made from this text (a blob), which also works from
+	// disk; without workers, OffscreenCanvas or createImageBitmap - or when the
+	// page's policy refuses the blob - the page decodes the face itself.
+	var DECODER =
+		"self.onmessage = function (event)\n" +
+		"{\n" +
+		"\tvar m = event.data;\n" +
+		"\tvar fail = function () { self.postMessage({ job: m.job, ok: false }); };\n" +
+		"\ttry\n" +
+		"\t{\n" +
+		"\t\tvar comma = m.url.indexOf(',');\n" +
+		"\t\tvar type = m.url.slice(5, m.url.indexOf(';'));\n" +
+		"\t\tvar text = atob(m.url.slice(comma + 1));\n" +
+		"\t\tvar bytes = new Uint8Array(text.length);\n" +
+		"\t\tfor (var i = 0; i < text.length; i++)\n" +
+		"\t\t{\n" +
+		"\t\t\tbytes[i] = text.charCodeAt(i);\n" +
+		"\t\t}\n" +
+		"\t\tcreateImageBitmap(new Blob([bytes], { type: type }),\n" +
+		"\t\t\t{ colorSpaceConversion: 'none', premultiplyAlpha: 'none' }).then(function (bitmap)\n" +
+		"\t\t{\n" +
+		"\t\t\tvar canvas = new OffscreenCanvas(m.size, m.size);\n" +
+		"\t\t\tvar ctx = canvas.getContext('2d', { willReadFrequently: true });\n" +
+		"\t\t\tctx.imageSmoothingQuality = 'high';\n" +
+		"\t\t\tctx.drawImage(bitmap, 0, 0, m.size, m.size);\n" +
+		"\t\t\tbitmap.close();\n" +
+		"\t\t\tvar data = ctx.getImageData(0, 0, m.size, m.size).data;\n" +
+		"\t\t\tself.postMessage({ job: m.job, ok: true, buffer: data.buffer }, [data.buffer]);\n" +
+		"\t\t}).catch(fail);\n" +
+		"\t}\n" +
+		"\tcatch (err)\n" +
+		"\t{\n" +
+		"\t\tfail();\n" +
+		"\t}\n" +
+		"};\n";
+
+	var decoder = null;         // the worker, once it is made
+	var decoderOff = false;     // no worker here: the page decodes
+	var jobs = {};              // job number -> callback
+	var jobCount = 0;
+
+	function startDecoder()
+	{
+		if (decoder !== null || decoderOff)
+		{
+			return;
+		}
+		try
+		{
+			if (typeof window.Worker !== "function" || typeof window.OffscreenCanvas !== "function" ||
+				typeof window.createImageBitmap !== "function" || typeof window.Blob !== "function" || !window.URL)
+			{
+				decoderOff = true;
+				return;
+			}
+			var url = window.URL.createObjectURL(new window.Blob([DECODER], { type: "text/javascript" }));
+			decoder = new window.Worker(url);
+			decoder.onmessage = function (event)
+			{
+				var then = jobs[event.data.job];
+				delete jobs[event.data.job];
+				if (then)
+				{
+					then(event.data.ok ? new Uint8Array(event.data.buffer) : null);
+				}
+			};
+			// a worker that cannot start (refused by the page's policy, say):
+			// every face waiting for it is decoded by the page instead
+			decoder.onerror = function (event)
+			{
+				if (event && event.preventDefault)
+				{
+					event.preventDefault();
+				}
+				decoderOff = true;
+				decoder = null;
+				var waiting = jobs;
+				jobs = {};
+				Object.keys(waiting).forEach(function (job) { waiting[job](null); });
+			};
+		}
+		catch (err)
+		{
+			decoderOff = true;
+			decoder = null;
+		}
+	}
+
+	// The pixels of a face (a data URL) at size x size: then(Uint8Array), null
+	// when the picture could not be read.
+	function decodeFace(url, size, readOnPage, then)
+	{
+		startDecoder();
+		var onPage = function ()
+		{
+			var img = new window.Image();
+			img.onload = function ()
+			{
+				var data = null;
+				try
+				{
+					data = readOnPage(img);
+				}
+				catch (err)
+				{
+					data = null;
+				}
+				then(data);
+			};
+			img.onerror = function () { then(null); };
+			img.src = url;
+		};
+		if (decoder === null)
+		{
+			onPage();
+			return;
+		}
+		var job = ++jobCount;
+		// (a face the worker could not decode gets a second try on the page)
+		jobs[job] = function (data)
+		{
+			if (data === null)
+			{
+				onPage();
+			}
+			else
+			{
+				then(data);
+			}
+		};
+		try
+		{
+			decoder.postMessage({ job: job, url: url, size: size });
+		}
+		catch (err)
+		{
+			delete jobs[job];
+			onPage();
+		}
+	}
+
 	// The longest side drawn, so a large screen does not cost more than it shows.
 	var MAX_W = 2560;
 
@@ -198,12 +342,13 @@
 				}
 			},
 
-			// The six faces at size x size: from the pixels a 2D canvas
-			// decodes (as the flat preview does), smaller when asked. One face
-			// per task, so the page keeps drawing while a view goes onto the
-			// card; done(ok) when all six are there. A view dropped meanwhile
-			// is left unfinished: done(false, true).
-			upload: function (key, faces, size, done)
+			// The six faces (data URLs) at size x size: from the pixels a 2D
+			// canvas decodes (as the flat preview does), smaller when asked.
+			// One face at a time - decoded by the worker where there is one,
+			// then onto the card a strip per task - so the page keeps drawing
+			// while a view arrives; done(ok) when all six are there. A view
+			// dropped meanwhile is left unfinished: done(false, true).
+			upload: function (key, urls, size, done)
 			{
 				// (an error left from before is not this upload's)
 				for (var e = 0; e < 8 && gl.getError() !== gl.NO_ERROR; e++)
@@ -218,18 +363,38 @@
 				var data = null;            // the face's pixels, read once
 				var ok = true;
 
-				// Read back six times: a canvas kept in memory, not on the graphics
-				// card (no readback stalls, and the faces come out the same in
-				// every Chrome state; Firefox gives the same pixels either way).
-				var tmp = document.createElement("canvas");
-				tmp.width = size;
-				tmp.height = size;
-				var ctx = tmp.getContext("2d", { willReadFrequently: true });
-				ctx.imageSmoothingQuality = "high";
+				// Read back on the page, where no worker does it: a canvas kept
+				// in memory, not on the graphics card (no readback stalls, and
+				// the faces come out the same in every Chrome state; Firefox
+				// gives the same pixels either way).
+				var tmp = null;
+				var ctx = null;
 				var readFace = function (img)
 				{
+					if (tmp === null)
+					{
+						tmp = document.createElement("canvas");
+						tmp.width = size;
+						tmp.height = size;
+						ctx = tmp.getContext("2d", { willReadFrequently: true });
+						ctx.imageSmoothingQuality = "high";
+					}
 					ctx.drawImage(img, 0, 0, size, size);
 					return new Uint8Array(ctx.getImageData(0, 0, size, size).data.buffer);
+				};
+
+				var finish = function ()
+				{
+					delete pending[key];
+					if (ok)
+					{
+						cubes[key] = tex;
+					}
+					else
+					{
+						gl.deleteTexture(tex);
+					}
+					done(ok);
 				};
 
 				var step = function ()
@@ -237,6 +402,27 @@
 					if (pending[key] !== tex)
 					{
 						done(false, true);     // dropped while loading
+						return;
+					}
+					if (face < 6 && data === null)
+					{
+						decodeFace(urls[face], size, readFace, function (pixels)
+						{
+							if (pending[key] !== tex)
+							{
+								done(false, true);
+								return;
+							}
+							if (pixels === null || pixels.length !== size * size * 4)
+							{
+								ok = false;
+								finish();
+								return;
+							}
+							data = pixels;
+							row = 0;
+							step();
+						});
 						return;
 					}
 					try
@@ -250,7 +436,6 @@
 							gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
 							if (row === 0)
 							{
-								data = readFace(faces[face]);
 								gl.texImage2D(target, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
 							}
 							// onto the card a strip at a time
@@ -288,16 +473,7 @@
 					{
 						ok = false;
 					}
-					delete pending[key];
-					if (ok)
-					{
-						cubes[key] = tex;
-					}
-					else
-					{
-						gl.deleteTexture(tex);
-					}
-					done(ok);
+					finish();
 				};
 				step();
 			},

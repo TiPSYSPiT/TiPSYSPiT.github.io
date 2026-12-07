@@ -39,7 +39,7 @@
 
 	function makeBadge(text, extra)
 	{
-		return el("span", "d2-src" + (extra ? " " + extra : ""), text);
+		return el("span", "dt-src" + (extra ? " " + extra : ""), text);
 	}
 
 	// One command: what to type, its source, what it does and an example.

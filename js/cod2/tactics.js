@@ -148,6 +148,15 @@ window.COD2_TACTICS = (function ()
 	// Markers (players, lines, icons) grow only a little when zooming in: their
 	// size is S * sizeK with sizeK = zoom^-0.7 on screen, 1 in the PNG.
 	var sizeK = 1;
+	var fixedVersion = 0;       // counts the builds of the fixed layer
+	var baseKey = "";           // what the base canvas shows: the same again is not drawn again
+	var redrawWanted = 0;       // REDRAW_* bits waiting for the next frame
+	var zoneScratch = [null, null];     // two small canvases the spawn zones are drawn through
+
+	var REDRAW_BASE = 1;
+	var REDRAW_MAIN = 2;
+	var REDRAW_OVERLAY = 4;
+	var REDRAW_ALL = 7;
 
 	/* ---------- layers and history ---------- */
 
@@ -249,8 +258,13 @@ window.COD2_TACTICS = (function ()
 		layers[side].visible = !layers[side].visible;
 		if (!layers[active].visible)
 		{
+			// as in setActive: what was begun for the hidden side is not carried over
+			closeTextInput(true);
 			active = other;
 			selected = null;
+			pending = null;
+			placing = 0;
+			draft = null;
 		}
 		refresh();
 	}
@@ -396,7 +410,7 @@ window.COD2_TACTICS = (function ()
 		zoom.cu = (stageW / 2 - (sx - u * s1)) / s1;
 		zoom.cv = (stageH / 2 - (sy - v * s1)) / s1;
 		clampView();
-		renderAll();
+		redraw(REDRAW_ALL);
 		renderZoom();
 	}
 
@@ -406,7 +420,7 @@ window.COD2_TACTICS = (function ()
 		zoom.cu -= dx / b.s;
 		zoom.cv -= dy / b.s;
 		clampView();
-		renderAll();
+		redraw(REDRAW_ALL);
 	}
 
 	function resetView()
@@ -467,7 +481,10 @@ window.COD2_TACTICS = (function ()
 		return spawnRole === "attacker" ? sd.attackers : sd.defenders;
 	}
 
-	// A spawn group's zone: the widened hull, see-through, with a solid edge.
+	// A spawn group's zone: the widened hull, see-through, with a solid edge. It
+	// is put together on two scratch canvases only as large as the zone (box, in
+	// the canvas' pixels) and used again for the next zone, not as large as the
+	// whole picture. ctx must not be turned (it never is: scaled and moved only).
 	function drawSpawnZone(ctx, pts, color, S)
 	{
 		var h = hull(pts);
@@ -484,31 +501,46 @@ window.COD2_TACTICS = (function ()
 			z.fill();
 			z.stroke();
 		};
-		var scratch = function ()
+		var t = ctx.getTransform();
+		var reach = pad / 2 + edge * 2 + 2;     // half the widest line, and a little
+		var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+		h.forEach(function (q)
 		{
-			var c = document.createElement("canvas");
-			c.width = ctx.canvas.width;
-			c.height = ctx.canvas.height;
+			x0 = Math.min(x0, q[0] * S); y0 = Math.min(y0, q[1] * S);
+			x1 = Math.max(x1, q[0] * S); y1 = Math.max(y1, q[1] * S);
+		});
+		var box = { x: Math.max(0, Math.floor(t.e + (x0 - reach) * t.a)), y: Math.max(0, Math.floor(t.f + (y0 - reach) * t.d)) };
+		box.w = Math.min(ctx.canvas.width, Math.ceil(t.e + (x1 + reach) * t.a)) - box.x;
+		box.h = Math.min(ctx.canvas.height, Math.ceil(t.f + (y1 + reach) * t.d)) - box.y;
+		if (!(box.w > 0 && box.h > 0))
+		{
+			return;
+		}
+		var scratch = function (n)
+		{
+			var c = zoneScratch[n] || (zoneScratch[n] = document.createElement("canvas"));
+			c.width = box.w;        // sets it back to empty too
+			c.height = box.h;
 			var z = c.getContext("2d");
-			z.setTransform(ctx.getTransform());
+			z.setTransform(t.a, t.b, t.c, t.d, t.e - box.x, t.f - box.y);
 			z.fillStyle = z.strokeStyle = color;
-			return { canvas: c, ctx: z };
+			return z;
 		};
-		var fill = scratch();
-		shape(fill.ctx, 0);
-		var ring = scratch();
-		ring.ctx.fillStyle = ring.ctx.strokeStyle = "rgba(0,0,0,0.6)";
-		shape(ring.ctx, edge * 2);
-		ring.ctx.fillStyle = ring.ctx.strokeStyle = color;
-		shape(ring.ctx, edge);
-		ring.ctx.globalCompositeOperation = "destination-out";
-		shape(ring.ctx, 0);
+		var fill = scratch(0);
+		shape(fill, 0);
+		var ring = scratch(1);
+		ring.fillStyle = ring.strokeStyle = "rgba(0,0,0,0.6)";
+		shape(ring, edge * 2);
+		ring.fillStyle = ring.strokeStyle = color;
+		shape(ring, edge);
+		ring.globalCompositeOperation = "destination-out";
+		shape(ring, 0);
 		ctx.save();
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
 		ctx.globalAlpha = 0.38;
-		ctx.drawImage(fill.canvas, 0, 0);
+		ctx.drawImage(fill.canvas, box.x, box.y);
 		ctx.globalAlpha = 1;
-		ctx.drawImage(ring.canvas, 0, 0);
+		ctx.drawImage(ring.canvas, box.x, box.y);
 		ctx.restore();
 	}
 
@@ -603,6 +635,7 @@ window.COD2_TACTICS = (function ()
 	// The image and the fixed overlay, drawn once at CACHE pixels.
 	function buildFixed()
 	{
+		fixedVersion++;
 		if (!image || !image.naturalWidth)
 		{
 			fixedCache = null;
@@ -1271,8 +1304,19 @@ window.COD2_TACTICS = (function ()
 
 	/* ---------- glide: players move from phase to phase ---------- */
 
+	function reducedMotion()
+	{
+		return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+	}
+
+	// With "reduce motion" set in the system there is no glide: the players are
+	// at their new places at once (Play still steps through the phases).
 	function startGlide(prev)
 	{
+		if (reducedMotion())
+		{
+			return;
+		}
 		glide = { start: performance.now(), from: prev };
 		animate();
 	}
@@ -1316,17 +1360,49 @@ window.COD2_TACTICS = (function ()
 		window.requestAnimationFrame(function frame()
 		{
 			animating = false;
+			var gliding = glide !== null;
 			if (glide && performance.now() - glide.start > GLIDE_MS)
 			{
 				glide = null;
 			}
-			renderMain();
+			// the laser's fade is on the overlay alone
+			if (gliding)
+			{
+				renderMain();
+			}
 			renderOverlay();
 			if (glide || laser.length)
 			{
 				animate();
 			}
 		});
+	}
+
+	// Redraws asked for while the pointer moves or the wheel turns: once per
+	// frame, however many events came in.
+	function redraw(what)
+	{
+		if (!redrawWanted)
+		{
+			window.requestAnimationFrame(function ()
+			{
+				var wanted = redrawWanted;
+				redrawWanted = 0;
+				if (wanted & REDRAW_BASE)
+				{
+					renderBase();
+				}
+				if (wanted & REDRAW_MAIN)
+				{
+					renderMain();
+				}
+				if (wanted & REDRAW_OVERLAY)
+				{
+					renderOverlay();
+				}
+			});
+		}
+		redrawWanted |= what;
 	}
 
 	/* ---------- rendering ---------- */
@@ -1355,27 +1431,46 @@ window.COD2_TACTICS = (function ()
 		return b.s;
 	}
 
+	// The picture with its fixed layer. Asked for with every redraw, drawn only
+	// when it would look different (another view, size or fixed layer).
 	function renderBase()
 	{
-		if (!stageW)
+		if (!stageW || board.root.hidden)
 		{
 			return;
 		}
+		var b = viewBox();
+		var ratio = window.devicePixelRatio || 1;
+		var key = [fixedCache ? fixedVersion : -1, stageW, stageH, ratio, b.x, b.y, b.s, present].join(" ");
+		if (key === baseKey && board.base.width === Math.round(stageW * ratio))
+		{
+			return;
+		}
+		baseKey = key;
 		var ctx = prepare(board.base);
 		if (!fixedCache)
 		{
 			return;
 		}
-		var b = viewBox();
+		if (!present)
+		{
+			// The shadow of the map's square, not of the picture drawn with one: no
+			// picture to blur with every pan and zoom.
+			ctx.save();
+			ctx.shadowColor = "rgba(0,0,0,0.6)";
+			ctx.shadowBlur = 30;
+			ctx.fillStyle = "#000";
+			ctx.fillRect(b.x, b.y, b.s, b.s);
+			ctx.restore();
+			ctx.clearRect(b.x, b.y, b.s, b.s);
+		}
 		ctx.imageSmoothingQuality = "high";
-		ctx.shadowColor = "rgba(0,0,0,0.6)";
-		ctx.shadowBlur = present ? 0 : 30;
 		ctx.drawImage(fixedCache, b.x, b.y, b.s, b.s);
 	}
 
 	function renderMain()
 	{
-		if (!stageW || !layers)
+		if (!stageW || !layers || board.root.hidden)
 		{
 			return;
 		}
@@ -1390,7 +1485,7 @@ window.COD2_TACTICS = (function ()
 
 	function renderOverlay()
 	{
-		if (!stageW || !layers)
+		if (!stageW || !layers || board.root.hidden)
 		{
 			return;
 		}
@@ -1572,11 +1667,21 @@ window.COD2_TACTICS = (function ()
 			touches[event.pointerId] = stagePoint(event);
 			// captured, so the lift reaches the board even off it (the second finger too)
 			board.overlay.setPointerCapture(event.pointerId);
-			if (Object.keys(touches).length === 2)
+			var fingers = Object.keys(touches).length;
+			if (fingers === 2)
 			{
 				startGesture();
 				return;
 			}
+			if (fingers > 2)
+			{
+				return;     // a third finger: the first two go on with their gesture
+			}
+		}
+		// The map has the focus while it is worked on: Space plays, Tab switches the side.
+		if (document.activeElement !== board.overlay)
+		{
+			board.overlay.focus({ preventScroll: true });
 		}
 		if (event.button === 2)
 		{
@@ -1756,7 +1861,7 @@ window.COD2_TACTICS = (function ()
 		{
 			if (pending || opts.cursor || present)
 			{
-				renderOverlay();
+				redraw(REDRAW_OVERLAY);
 			}
 			return;
 		}
@@ -1776,12 +1881,16 @@ window.COD2_TACTICS = (function ()
 				drag.last = sp;
 				return;
 			case "handle":
+				if (!selected)
+				{
+					break;      // what was dragged is gone
+				}
 				changed();
 				setHandle(selected, drag.key, drag.key === "p1" || drag.key === "p0" ? snapped(p, event) : p, list);
-				renderMain();
+				redraw(REDRAW_MAIN);
 				break;
 			case "move":
-				if (!drag.moved)
+				if (!drag.moved || !selected)
 				{
 					break;
 				}
@@ -1795,7 +1904,7 @@ window.COD2_TACTICS = (function ()
 					moveObject(selected, p[0] - drag.last[0], p[1] - drag.last[1]);
 				}
 				drag.last = p;
-				renderMain();
+				redraw(REDRAW_MAIN);
 				hideContextBar();
 				break;
 			case "draw":
@@ -1836,10 +1945,10 @@ window.COD2_TACTICS = (function ()
 				break;
 			case "erase":
 				erase(p);
-				renderMain();
+				redraw(REDRAW_MAIN);
 				break;
 		}
-		renderOverlay();
+		redraw(REDRAW_OVERLAY);
 	}
 
 	function onUp(event)
@@ -2012,10 +2121,6 @@ window.COD2_TACTICS = (function ()
 			draft = { type: pa.action, fromPlayer: pa.n, p: q, width: opts.width };
 		}
 		drag = { kind: "draw", start: stagePoint(event), moved: true, startP: p };
-		if (draft.type === "smoke" || draft.type === "frag")
-		{
-			drag.moved = true;
-		}
 		renderAll();
 	}
 
@@ -2624,7 +2729,7 @@ window.COD2_TACTICS = (function ()
 				var over = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
 				pointer = fromClient(e.clientX, e.clientY);
 				snapAt = over ? snapTarget(pointer, playerIn(objects(side), n)) : null;
-				renderOverlay();
+				redraw(REDRAW_OVERLAY);
 			}
 		};
 		var up = function (e)
@@ -2913,7 +3018,7 @@ window.COD2_TACTICS = (function ()
 				var clip = el("div", "t2-clip" + (i === l.current ? " is-current" : ""));
 				clip.setAttribute("role", "button");
 				clip.tabIndex = 0;
-				clip.title = sideWord(side) + " phase " + (i + 1) + ": click to show, drag to reorder, double-click to rename";
+				clip.title = sideWord(side) + " phase " + (i + 1) + ": click to show, drag to reorder (with a finger: by its number), double-click to rename";
 				clip.appendChild(el("span", "t2-clip-n", String(i + 1)));
 				clip.appendChild(el("span", "t2-clip-name", ph.name));
 				var count = ph.objects.filter(function (o) { return o.type === "player"; }).length;
@@ -3194,6 +3299,7 @@ window.COD2_TACTICS = (function ()
 		board.sitesBtn.setAttribute("aria-pressed", String(opts.sites));
 		board.spawnsBtn.disabled = board.sitesBtn.disabled = !hasSd();
 		board.startBtn.disabled = !hasSd();
+		board.exportBtn.disabled = !imageReady();
 		[].forEach.call(board.views.children, function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
 		board.views.hidden = !(images && images.topdown && images.radar);
 		board.modeEdit.setAttribute("aria-pressed", String(!present));
@@ -3317,8 +3423,20 @@ window.COD2_TACTICS = (function ()
 
 	/* ---------- export ---------- */
 
+	// The map's picture is there and decoded (Export waits for it).
+	function imageReady()
+	{
+		return !!(image && image.complete && image.naturalWidth);
+	}
+
+	// A PNG as large as the map's picture itself (its own pixels, whatever the
+	// screen shows): 2048 for a 2048 picture.
 	function exportImage(index, name)
 	{
+		if (!imageReady())
+		{
+			return;
+		}
 		var w = image.naturalWidth;
 		var canvas = document.createElement("canvas");
 		canvas.width = w;
@@ -3339,16 +3457,11 @@ window.COD2_TACTICS = (function ()
 		drawLegend(ctx, w);
 		canvas.toBlob(function (blob)
 		{
-			var url = URL.createObjectURL(blob);
-			var a = document.createElement("a");
-			a.href = url;
-			a.download = name;
-			document.body.appendChild(a);
-			a.click();
-			a.remove();
-			window.setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+			if (blob)
+			{
+				window.COD2_UI.saveBlob(blob, name);    // js/cod2/ui.js
+			}
 		}, "image/png");
-		return name;
 	}
 
 	function exportName(step)
@@ -3359,7 +3472,7 @@ window.COD2_TACTICS = (function ()
 
 	function exportCurrent()
 	{
-		return exportImage(function (side) { return layers[side].current; }, exportName(currentStep()));
+		exportImage(function (side) { return layers[side].current; }, exportName(currentStep()));
 	}
 
 	var exportTimers = [];      // the steps of "Every step as PNG" still to come; close() cancels them
@@ -3419,15 +3532,51 @@ window.COD2_TACTICS = (function ()
 
 	/* ---------- keys ---------- */
 
+	// Tab switches the side while no button has the focus (the map, the page);
+	// on a button it moves the focus on, and Shift+Tab always does. The board is
+	// a modal dialog, so the focus stays in it: after its last control comes its
+	// first (in the question "Delete …?" and the list of keys: theirs only).
+	function onTab(event)
+	{
+		if (event.ctrlKey || event.metaKey || event.altKey)
+		{
+			return;
+		}
+		var scope = !board.confirm.hidden ? board.confirm : !board.keys.hidden ? board.keys : board.root;
+		var target = event.target;
+		var onControl = scope.contains(target) && target !== board.overlay && target.closest &&
+			target.closest("button, a[href], input, select, textarea, [tabindex]");
+		event.preventDefault();
+		if (scope === board.root && !onControl && !event.shiftKey)
+		{
+			setActive(active === "allies" ? "axis" : "allies");
+			return;
+		}
+		var stops = [].filter.call(scope.querySelectorAll("button, a[href], input, select, textarea, [tabindex]"), function (node)
+		{
+			return !node.disabled && node.tabIndex >= 0 && node.getClientRects().length > 0;
+		});
+		if (stops.length === 0)
+		{
+			return;
+		}
+		var at = stops.indexOf(document.activeElement);
+		var next = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at === -1 || at === stops.length - 1 ? 0 : at + 1);
+		stops[next].focus();
+	}
+
 	function onKey(event)
 	{
 		if (!board || board.root.hidden)
 		{
 			return;
 		}
-		if (event.key === " " && !/^(INPUT|TEXTAREA)$/.test(event.target.tagName))
+		var typing = /^(INPUT|TEXTAREA)$/.test(event.target.tagName);
+		// A button of the board that has the focus takes Space itself (it presses the button).
+		var onButton = !!(board.root.contains(event.target) && event.target.closest && event.target.closest("button"));
+		if (event.key === " " && !typing && !onButton)
 		{
-			// Space: pan while held; a tap plays (on key up). Not a click on a focused button.
+			// Space: pan while held; a tap plays (on key up).
 			event.preventDefault();
 			if (!event.repeat)
 			{
@@ -3436,7 +3585,21 @@ window.COD2_TACTICS = (function ()
 			}
 			return;
 		}
-		var typing = /^(INPUT|TEXTAREA)$/.test(event.target.tagName);
+		// While the pointer drags something only Escape does anything: undo, Delete
+		// or another tool would take away what is being dragged.
+		if (drag && event.key !== "Escape")
+		{
+			if (event.key === "Tab")
+			{
+				event.preventDefault();
+			}
+			return;
+		}
+		if (event.key === "Tab")
+		{
+			onTab(event);
+			return;
+		}
 		if (typing)
 		{
 			if (event.target === board.text && (event.key === "Enter" || event.key === "Escape"))
@@ -3502,16 +3665,6 @@ window.COD2_TACTICS = (function ()
 			{
 				setPresent(false);
 			}
-			return;
-		}
-		// Tab switches the side while no button has the focus (the map, the
-		// page); on a button it moves the focus on, as anywhere else, and
-		// Shift+Tab always does.
-		var onControl = event.target.closest && event.target.closest("button, a[href], input, select, textarea, [tabindex]");
-		if (k === "Tab" && !onControl && !event.shiftKey)
-		{
-			event.preventDefault();
-			setActive(active === "allies" ? "axis" : "allies");
 			return;
 		}
 		if (k === "ArrowLeft" || k === "ArrowRight")
@@ -3656,6 +3809,7 @@ window.COD2_TACTICS = (function ()
 		var overlay = el("canvas", "t2-canvas t2-overlay");
 		overlay.setAttribute("role", "img");
 		overlay.setAttribute("aria-label", "Map: drag to draw, right-click or long-press for tools");
+		overlay.tabIndex = -1;      // takes the focus (open, a click on it), is no stop of Tab
 		[base, main, overlay].forEach(function (c) { stage.appendChild(c); });
 		var legend = el("div", "t2-legend");
 		stage.appendChild(legend);
@@ -3815,8 +3969,29 @@ window.COD2_TACTICS = (function ()
 				}
 			}
 		});
+		// A button pressed with the pointer gives the focus back to the map
+		// (before its own click runs, which may put it elsewhere: a question, a
+		// name), so Space plays and Tab switches the side again; pressed with the
+		// keyboard, it keeps the focus.
+		root.addEventListener("click", function (event)
+		{
+			var button = event.detail > 0 && event.target.closest ? event.target.closest("button") : null;
+			if (button && document.activeElement === button)
+			{
+				overlay.focus({ preventScroll: true });
+			}
+		}, true);
 		document.addEventListener("keydown", onKey);
 		document.addEventListener("keyup", onKeyUp);
+		// Space let go while another window had the focus: no key up comes.
+		window.addEventListener("blur", function ()
+		{
+			if (spaceDown)
+			{
+				spaceDown = false;
+				overlay.style.cursor = cursorFor();
+			}
+		});
 		document.addEventListener("fullscreenchange", function () { window.setTimeout(layout, 60); });
 		if (window.ResizeObserver)
 		{
@@ -3827,6 +4002,7 @@ window.COD2_TACTICS = (function ()
 		document.body.appendChild(root);
 		board = {
 			root: root, title: title, sub: sub, startBtn: start, views: views, spawnsBtn: spawnsBtn, sitesBtn: sitesBtn,
+			exportBtn: exportBtn,
 			modeEdit: modeEdit, modePresent: modePresent, rails: rails, stage: stage, base: base, main: main, overlay: overlay,
 			legend: legend, zoomBox: zoomBox, zoomLabel: zoomLabel, text: text, ctx: ctxBar, radial: radial, hint: hint, coach: coach,
 			confirm: confirm, confirmText: confirmText, confirmYes: confirmYes, presentBar: presentBar, presentPrev: presentPrev,
@@ -3994,10 +4170,11 @@ window.COD2_TACTICS = (function ()
 		{
 			showCoach();
 		}
-		board.overlay.focus();
+		board.overlay.focus({ preventScroll: true });
 	}
 
-	function close()
+	// quiet (true): without going back to the map's detail (another tab was opened).
+	function close(quiet)
 	{
 		loadToken++;
 		cancelExports();
@@ -4013,6 +4190,14 @@ window.COD2_TACTICS = (function ()
 		board.root.hidden = true;
 		document.documentElement.classList.remove("t2-open");
 		resetLayers();
+		// Nothing is left that would draw into the closed board (a frame still to
+		// come finds it hidden and leaves its canvases alone).
+		laser = [];
+		touches = {};
+		gesture = null;
+		spaceDown = false;
+		window.clearTimeout(longPress);
+		baseKey = "";
 		// The map's images go with the board (decoded, a few MB each); opening
 		// it again reads them from the browser's cache.
 		image = null;
@@ -4023,23 +4208,35 @@ window.COD2_TACTICS = (function ()
 			fixedCache.height = 0;
 			fixedCache = null;
 		}
-		// the stage's three canvases too (layout() sizes them again on the next open)
-		[board.base, board.main, board.overlay].forEach(function (c)
+		// the stage's three canvases too (layout() sizes them again on the next
+		// open), and the two the spawn zones were drawn through
+		[board.base, board.main, board.overlay].concat(zoneScratch).forEach(function (c)
 		{
-			c.width = 0;
-			c.height = 0;
+			if (c)
+			{
+				c.width = 0;
+				c.height = 0;
+			}
 		});
 		if (window.COD2_MAP_IMAGES && map)
 		{
 			delete window.COD2_MAP_IMAGES[map.id];
 		}
-		if (onClose)
+		if (onClose && quiet !== true)
 		{
 			onClose(map);
 		}
 	}
 
 	return {
-		open: open
+		open: open,
+		// closes the board if it is open, without the detail (js/cod2/maps.js: another tab)
+		close: function ()
+		{
+			if (board && !board.root.hidden)
+			{
+				close(true);
+			}
+		}
 	};
 })();

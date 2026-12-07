@@ -3,19 +3,22 @@
 
 <head>
 	<meta charset="UTF-8">
+	<meta http-equiv="Content-Security-Policy"
+		content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="color-scheme" content="light dark">
 	<title>CoD4 Tools</title>
 	<link rel="icon" id="favicon" href="assets/cod4/icons/cod4.png" type="image/png" sizes="64x64">
-	<link href="css/style.css" rel="stylesheet">
+	<link href="css/style.css?v=2026-12-07" rel="stylesheet">
 	<!-- shared first, then each game's list of tabs; js/shared/tabs.js runs below the navigation
 	     boxes and loads each tab's own scripts (listed in js/<game>/game.js) when the tab is shown -->
-	<script src="js/shared/tablayout.js"></script>
-	<script src="js/shared/ui.js"></script>
-	<script src="js/shared/loader.js"></script>
-	<script src="js/shared/games.js"></script>
-	<script src="js/cod4/game.js"></script>
-	<script src="js/cod2/game.js"></script>
+	<script src="js/shared/version.js?v=2026-12-07"></script>
+	<script src="js/shared/tablayout.js?v=2026-12-07"></script>
+	<script src="js/shared/ui.js?v=2026-12-07"></script>
+	<script src="js/shared/loader.js?v=2026-12-07"></script>
+	<script src="js/shared/games.js?v=2026-12-07"></script>
+	<script src="js/cod4/game.js?v=2026-12-07"></script>
+	<script src="js/cod2/game.js?v=2026-12-07"></script>
 </head>
 
 <body>
@@ -67,7 +70,7 @@
 
 		<div class="game-switch" id="game-switch" role="tablist" aria-label="Game"></div>
 		<div class="game-tabs" id="game-tabs"></div>
-		<script src="js/shared/tabs.js"></script>
+		<script src="js/shared/tabs.js?v=2026-12-07"></script>
 
 		<section class="panel" id="panel-checker" role="tabpanel" aria-labelledby="tab-checker" tabindex="0">
 			<p class="lede">Paste or load a config to scan it for disallowed DVARs and binds. A banned word
@@ -84,7 +87,7 @@
 						<div class="highlights" aria-hidden="true">
 							<div class="highlights-inner" id="highlights"></div>
 						</div>
-						<textarea id="cfg" name="cfg" rows="16" wrap="off" spellcheck="false" autocomplete="off"
+						<textarea id="cfg" rows="16" wrap="off" spellcheck="false" autocomplete="off"
 							placeholder="bind MOUSE1 &quot;+attack&quot;&#10;seta cg_fov 80&#10;..."></textarea>
 					</div>
 				</div>
@@ -96,7 +99,7 @@
 						<button class="btn" type="button" id="copy" hidden>Copy</button>
 						<button class="btn" type="button" id="download" hidden>Download</button>
 					</div>
-					<button class="btn btn-primary" type="submit">Scan</button>
+					<button class="btn btn-primary" type="button" id="scan">Scan</button>
 				</div>
 			</form>
 
@@ -135,8 +138,8 @@
 				<span class="dv-count" id="d4-count" aria-live="polite"></span>
 			</div>
 
-			<div class="d2-filters" role="group" aria-label="Filters">
-				<label class="d2-check" for="d4-protection"><span class="d2-filter-label dv-first">Protection</span>
+			<div class="dt-filters" role="group" aria-label="Filters">
+				<label class="dt-check" for="d4-protection"><span class="dt-filter-label dv-first">Protection</span>
 					<select class="dv-select" id="d4-protection">
 						<option value="">any</option>
 						<option value="cheat">cheat protected</option>
@@ -150,22 +153,22 @@
 						<option value="none">none</option>
 					</select>
 				</label>
-				<span class="d2-filter-label">Source</span>
-				<label class="d2-check"><input type="checkbox" data-source="stock" checked> stock</label>
-				<label class="d2-check"><input type="checkbox" data-source="cod4x" checked> CoD4x</label>
-				<label class="d2-check"><input type="checkbox" data-source="promod" checked> Promod</label>
+				<span class="dt-filter-label">Source</span>
+				<label class="dt-check"><input type="checkbox" data-source="stock" checked> stock</label>
+				<label class="dt-check"><input type="checkbox" data-source="cod4x" checked> CoD4x</label>
+				<label class="dt-check"><input type="checkbox" data-source="promod" checked> Promod</label>
 			</div>
 
 			<p class="hint" id="d4-hint" role="status"></p>
 
 			<p class="dv-empty" id="d4-empty" hidden></p>
 
-			<div class="dv-list d2-list">
-				<table class="d2-table">
+			<div class="dv-list dt-list">
+				<table class="dt-table">
 					<thead>
 						<tr>
 							<th scope="col" aria-sort="ascending">
-								<button class="d2-sort" type="button" id="d4-sort">Name <span class="d2-arrow"
+								<button class="dt-sort" type="button" id="d4-sort">Name <span class="dt-arrow"
 										aria-hidden="true">&#9650;</span></button>
 							</th>
 							<th scope="col">Default</th>
@@ -467,6 +470,8 @@
 						</div>
 						<p class="mm-note ft-scene-desc"><span id="ft-promod-desc">Promod server: Promod sets
 								r_desaturation 0 and r_filmTweakInvert 0, which the preview follows.</span>
+							<span>Glow: Citystreets' own film also adds bloom (r_glow in its vision file), which the
+								preview does not draw.</span>
 							<span id="ft-showgamma-desc">r_gamma: shown as in fullscreen; windowed, screenshots and
 								recordings leave it out.</span>
 							<span id="ft-clip-desc">Lost detail: pink where colors are cut at white, blue where the
@@ -591,8 +596,8 @@
 				<span class="dv-count" id="d2-count" aria-live="polite"></span>
 			</div>
 
-			<div class="d2-filters" role="group" aria-label="Filters">
-				<label class="d2-check" for="d2-protection"><span class="d2-filter-label dv-first">Protection</span>
+			<div class="dt-filters" role="group" aria-label="Filters">
+				<label class="dt-check" for="d2-protection"><span class="dt-filter-label dv-first">Protection</span>
 					<select class="dv-select" id="d2-protection">
 						<option value="">any</option>
 						<option value="cheat">cheat protected</option>
@@ -609,11 +614,11 @@
 						<option value="none">none</option>
 					</select>
 				</label>
-				<span class="d2-filter-label">Source</span>
-				<label class="d2-check"><input type="checkbox" data-source="stock" checked> stock</label>
-				<label class="d2-check"><input type="checkbox" data-source="cod2x" checked> CoD2x</label>
-				<label class="d2-check"><input type="checkbox" data-source="zpam" checked> zPAM</label>
-				<label class="d2-check" title="CoD2rev: a reverse-engineered CoD2 dedicated server with CoD2x support"><input
+				<span class="dt-filter-label">Source</span>
+				<label class="dt-check"><input type="checkbox" data-source="stock" checked> stock</label>
+				<label class="dt-check"><input type="checkbox" data-source="cod2x" checked> CoD2x</label>
+				<label class="dt-check"><input type="checkbox" data-source="zpam" checked> zPAM</label>
+				<label class="dt-check" title="CoD2rev: a reverse-engineered CoD2 dedicated server with CoD2x support"><input
 						type="checkbox" data-source="cod2rev" checked> CoD2rev server</label>
 			</div>
 
@@ -621,12 +626,12 @@
 
 			<p class="dv-empty" id="d2-empty" hidden></p>
 
-			<div class="dv-list d2-list">
-				<table class="d2-table">
+			<div class="dv-list dt-list">
+				<table class="dt-table">
 					<thead>
 						<tr>
 							<th scope="col" aria-sort="ascending">
-								<button class="d2-sort" type="button" id="d2-sort">Name <span class="d2-arrow"
+								<button class="dt-sort" type="button" id="d2-sort">Name <span class="dt-arrow"
 										aria-hidden="true">&#9650;</span></button>
 							</th>
 							<th scope="col">Default</th>
@@ -678,16 +683,16 @@
 				<span class="dv-count" id="r2-count" aria-live="polite"></span>
 			</div>
 
-			<div class="d2-filters" role="group" aria-label="Filters">
-				<label class="d2-check" for="r2-category"><span class="d2-filter-label dv-first">Category</span>
+			<div class="dt-filters" role="group" aria-label="Filters">
+				<label class="dt-check" for="r2-category"><span class="dt-filter-label dv-first">Category</span>
 					<select class="dv-select" id="r2-category">
 						<option value="">any</option>
 					</select>
 				</label>
-				<span class="d2-filter-label">Source</span>
-				<label class="d2-check"><input type="checkbox" data-source="stock" checked> stock</label>
-				<label class="d2-check"><input type="checkbox" data-source="cod2x" checked> CoD2x</label>
-				<label class="d2-check"><input type="checkbox" data-source="zpam" checked> zPAM</label>
+				<span class="dt-filter-label">Source</span>
+				<label class="dt-check"><input type="checkbox" data-source="stock" checked> stock</label>
+				<label class="dt-check"><input type="checkbox" data-source="cod2x" checked> CoD2x</label>
+				<label class="dt-check"><input type="checkbox" data-source="zpam" checked> zPAM</label>
 			</div>
 
 			<p class="hint" id="r2-hint" role="status"></p>
@@ -716,7 +721,7 @@
 						<button class="btn" type="button" id="n2-random-words">Random colors per word</button>
 						<button class="btn" type="button" id="n2-strip">Remove colors</button>
 					</div>
-					<label class="d2-check n2-team" for="n2-allies"><span class="d2-filter-label dv-first">^8
+					<label class="dt-check n2-team" for="n2-allies"><span class="dt-filter-label dv-first">^8
 							allies</span>
 						<select class="dv-select" id="n2-allies"></select>
 					</label>
@@ -786,11 +791,11 @@
 					<span class="n2-count" id="c2-count" aria-live="polite"></span>
 				</div>
 				<div class="c2-options">
-					<label class="d2-check" for="c2-name"><span class="d2-filter-label dv-first">Your name</span>
-						<input class="c2-key c2-name" type="text" id="c2-name" value="Player" spellcheck="false"
+					<label class="dt-check" for="c2-name"><span class="dt-filter-label dv-first">Your name</span>
+						<input class="c2-key c2-name" type="text" id="c2-name" value="Player" maxlength="64" spellcheck="false"
 							autocomplete="off">
 					</label>
-					<label class="d2-check" for="c2-team"><span class="d2-filter-label">Team</span>
+					<label class="dt-check" for="c2-team"><span class="dt-filter-label">Team</span>
 						<select class="dv-select" id="c2-team">
 							<option value="allies">Allies</option>
 							<option value="axis">Axis</option>
@@ -798,8 +803,8 @@
 							<option value="spectator">Spectator</option>
 						</select>
 					</label>
-					<label class="d2-check"><input type="checkbox" id="c2-dead"> dead</label>
-					<label class="d2-check" for="c2-allies"><span class="d2-filter-label">^8 allies</span>
+					<label class="dt-check"><input type="checkbox" id="c2-dead"> dead</label>
+					<label class="dt-check" for="c2-allies"><span class="dt-filter-label">^8 allies</span>
 						<select class="dv-select" id="c2-allies"></select>
 					</label>
 				</div>
@@ -942,9 +947,9 @@
 						<li><a class="fq-link" href="#cod2/name-generator">name generator</a>: a colored player name, previewed in the game's font.</li>
 						<li><a class="fq-link" href="#cod2/chat-generator">chat generator</a>: colored chat messages as binds.</li>
 						<li><a class="fq-link" href="#cod2/config-checker">config checker</a>: what the game does with every line of a .cfg.</li>
-						<li><a class="fq-link" href="#cod2/server-config">server config</a>: a server.cfg for a zPAM server.</li>
+						<li><a class="fq-link" href="#cod2/server-configuration">server configuration</a>: a server.cfg for a zPAM server.</li>
 						<li><a class="fq-link" href="#cod2/maps">maps</a>: the stock maps, their internal names and what zPAM changes.</li>
-						<li><a class="fq-link" href="#cod2/dvars">dvars</a> and <a class="fq-link" href="#cod2/rcon">rcon</a>: every dvar and every rcon command, with defaults and syntax.</li>
+						<li><a class="fq-link" href="#cod2/dvars">dvars</a> and <a class="fq-link" href="#cod2/rcon-commands">rcon commands</a>: every dvar and every rcon command, with defaults and syntax.</li>
 					</ul>
 				</div>
 
@@ -997,7 +1002,7 @@
 						<li>zPAM 4.12 needs a CoD2x server (CoD2x 1.4.6.8 or newer); for plain CoD2 1.3 there is zPAM 3.36.</li>
 						<li>Put zPAM's .iwd and <code>zpam_maps_v7.iwd</code> into <code>main</code>; leave
 							<code>fs_game</code> empty.</li>
-						<li>Make a server.cfg with the <a class="fq-link" href="#cod2/server-config">server config</a> tab and
+						<li>Make a server.cfg with the <a class="fq-link" href="#cod2/server-configuration">server configuration</a> tab and
 							put it into <code>main</code>.</li>
 						<li>Start the server with <code>+set dedicated 2 +exec server.cfg</code>.</li>
 					</ol>

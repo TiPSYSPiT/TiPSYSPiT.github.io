@@ -9,9 +9,7 @@ window.DvarTable({
 	sources: { stock: "stock", cod4x: "CoD4x", promod: "Promod" },
 	defaultFrom: {
 		"stock cfg": "Set by the game's default_mp.cfg; the engine does not register it",
-		"stock gsc": "Set by the gametype script's own call (register…Dvar in _globallogic.gsc); the engine does not register it",
-		"promod cfg": "Set by a Promod config; nothing registers it",
-		"cod4x cfg": "Set by a CoD4x config; nothing registers it"
+		"stock gsc": "Set by the gametype script's own call (register…Dvar in _globallogic.gsc); the engine does not register it"
 	},
 	protections: {
 		"Engine": { show: "cheat", label: "cheat protected", title: "Cheat flag (stock 1.7)" },

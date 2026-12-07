@@ -34,15 +34,22 @@
 		return NUMBER.test(s) && isFinite(Number(s)) ? Number(s) : null;
 	}
 
-	// Space separated values: a comma inside a value is a decimal comma, a
-	// trailing one a separator. No spaces at all: commas are separators.
+	// Space separated values: the one comma inside a value ("0,498", also
+	// "0,498,") is a decimal comma, a trailing one a separator. A value with a
+	// point or with more commas ("0.5,0.5", "1,0,0") holds separators, and so
+	// does a text without any space.
+	var DECIMAL_COMMA = /^([+-]?\d+),(\d+,?)$/;
+
 	function normalizeList(text)
 	{
 		if (!/\s/.test(text.trim()))
 		{
 			return text;
 		}
-		return text.replace(/(\d),(?=\d)/g, "$1.");
+		return text.replace(/\S+/g, function (value)
+		{
+			return value.replace(DECIMAL_COMMA, "$1.$2");
+		});
 	}
 
 	// Same length in and out, so the caret can stay where it was.
@@ -75,16 +82,24 @@
 
 	// One step up or down from the field's value: kept within min and max,
 	// and rounded to the step's decimals (0.1 + 0.2 would otherwise give
-	// 0.30000000000000004), or the min's when it has more (a min of 0.01 with
-	// a step of 1).
+	// 0.30000000000000004), or the min's or the value's own when they have
+	// more (a min of 0.01 with a step of 1; 2.5 + 1 is 3.5). A field holding
+	// no number starts from the min (0 without one): that is its first step.
+	var MAX_PLACES = 10;
+
 	function stepValue(input, opts, direction)
 	{
 		var value = parse(input.value);
+		var places = Math.max(decimalsOf(opts.step), isFiniteLimit(opts.min) ? decimalsOf(opts.min) : 0);
 		if (value === null)
 		{
 			value = isFiniteLimit(opts.min) ? opts.min : 0;
 		}
-		value += direction * opts.step;
+		else
+		{
+			places = Math.max(places, decimalsOf(value));
+			value += direction * opts.step;
+		}
 		if (isFiniteLimit(opts.min) && value < opts.min)
 		{
 			value = opts.min;
@@ -93,8 +108,7 @@
 		{
 			value = opts.max;
 		}
-		var places = Math.max(decimalsOf(opts.step), isFiniteLimit(opts.min) ? decimalsOf(opts.min) : 0);
-		var next = String(Number(value.toFixed(places)));
+		var next = String(Number(value.toFixed(Math.min(places, MAX_PLACES))));
 		if (next === input.value)
 		{
 			return false;

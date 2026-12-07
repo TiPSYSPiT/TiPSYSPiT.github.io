@@ -13,6 +13,12 @@
  *     one of its choices, the dvar goes back to its default; read-only and write-protected dvars take nothing;
  *     cheat protected ones nothing without sv_cheats 1; latched ones change on
  *     the next restart. Numbers are read like atoi / atof, so text reads as 0.
+ *     Where CoD2x patches a dvar's range (cl_maxpackets up to 125), a value
+ *     only one of the two builds takes is listed as that, not as an error.
+ *   - A quote that is not closed takes the rest of the line into its word, a ;
+ *     and a // too.
+ *   - The game writes a few dvars a config cannot set (cl_punkbuster) into
+ *     config_mp.cfg itself: such a line is no error.
  *   - The last line that sets a dvar or binds a key wins.
  */
 (function ()
@@ -37,7 +43,8 @@
 		{ id: "cod2x", label: "CoD2x enforced", tone: "plain", comment: false },
 		{ id: "duplicate", label: "Duplicate", tone: "plain", comment: true },
 		{ id: "latched", label: "After restart", tone: "plain", comment: false },
-		{ id: "note", label: "Read as", tone: "plain", comment: false }
+		{ id: "note", label: "Read as", tone: "plain", comment: false },
+		{ id: "info", label: "Info", tone: "plain", comment: false }
 	];
 
 	// One line per kind of finding, for the "Example" button.
@@ -63,6 +70,8 @@
 		"seta cg_drawCrosshiar \"1\"",
 		"set r_picmip abc",
 		"seta cl_hideServerIp",
+		"seta cl_maxpackets \"125\"",
+		"bind F6 \"say ^3hello",
 		"// a note; say this runs"
 	].join("\n");
 
@@ -71,7 +80,6 @@
 	var dvarNames = [];
 	var commandNames = [];      // as the game lists them, for "did you mean"
 	var commands = {};
-	var keyNames = {};
 
 	var input = null;
 	var resultBox = null;
@@ -123,9 +131,11 @@
 	}
 
 	// The words of one command (Cmd_TokenizeString): blanks, // (the rest of
-	// the command) and /* */ are skipped; a quoted word runs to the next quote
+	// the command) and /* */ are skipped (the block ends at the first */ after
+	// its /, so /*/ is a whole one); a quoted word runs to the next quote
 	// (\" keeps a quote) or to the end; any other word to a blank, a quote or a
-	// comment. comment: a // or an unclosed /* ended the command.
+	// comment. comment: a // or an unclosed /* ended the command; openQuote: the
+	// last word began with a quote that nothing closes.
 	function tokenize(command)
 	{
 		var argv = [];
@@ -139,18 +149,18 @@
 			}
 			if (i >= n)
 			{
-				return { argv: argv, comment: false };
+				return { argv: argv, comment: false, openQuote: false };
 			}
 			if (command.charAt(i) === "/" && command.charAt(i + 1) === "/")
 			{
-				return { argv: argv, comment: true };
+				return { argv: argv, comment: true, openQuote: false };
 			}
 			if (command.charAt(i) === "/" && command.charAt(i + 1) === "*")
 			{
-				var end = command.indexOf("*/", i + 2);
+				var end = command.indexOf("*/", i + 1);
 				if (end === -1)
 				{
-					return { argv: argv, comment: true };
+					return { argv: argv, comment: true, openQuote: false };
 				}
 				i = end + 2;
 				continue;
@@ -165,6 +175,11 @@
 						i++;
 					}
 					word += command.charAt(i);
+				}
+				if (i >= n)
+				{
+					argv.push(word);
+					return { argv: argv, comment: false, openQuote: true };
 				}
 				i++;
 			}
@@ -190,7 +205,7 @@
 		return splitCommands(text).map(function (part)
 		{
 			var t = tokenize(part);
-			var out = { text: part, argv: t.argv, afterComment: afterComment };
+			var out = { text: part, argv: t.argv, afterComment: afterComment, openQuote: t.openQuote };
 			afterComment = afterComment || t.comment;
 			return out;
 		});
@@ -198,36 +213,26 @@
 
 	/* ---------- checks ---------- */
 
-	function bound(v)
+	// A range in words (limits and rangeText: js/cod2/ui.js).
+	function rangeText(lim)
 	{
-		if (v === "inf")
-		{
-			return Infinity;
-		}
-		if (v === "-inf")
-		{
-			return -Infinity;
-		}
-		return typeof v === "number" ? v : null;
+		return lim.min !== null && lim.min === lim.max ? "only " + lim.min : window.COD2_UI.rangeText(lim);
 	}
 
-	function rangeText(d)
+	function inRange(n, lim)
 	{
-		var mn = bound(d.mn);
-		var mx = bound(d.mx);
-		if (mn !== null && mx !== null && mn !== -Infinity && mx !== Infinity)
+		return !((lim.min !== null && n < lim.min) || (lim.max !== null && n > lim.max));
+	}
+
+	// The range CoD2x patches into a dvar's registration, or null where it keeps the game's.
+	function cod2xLimits(d)
+	{
+		var x = d.x && d.x.cod2x;
+		if (!x || (x.min === undefined && x.max === undefined))
 		{
-			return mn + " to " + mx;
+			return null;
 		}
-		if (mn !== null && mn !== -Infinity)
-		{
-			return "at least " + mn;
-		}
-		if (mx !== null && mx !== Infinity)
-		{
-			return "at most " + mx;
-		}
-		return "";
+		return window.COD2_UI.limits(x.min !== undefined ? x.min : d.mn, x.max !== undefined ? x.max : d.mx);
 	}
 
 	// The choice the game picks for an enum value (Dvar_StringToEnum): the
@@ -264,16 +269,16 @@
 	}
 
 	// What the game makes of a value: { problem } when it does not take it as
-	// written, { note } when it reads it differently, {} when it takes it.
+	// written, { note } when it reads it differently, { build } when only stock
+	// 1.3 or only CoD2x takes it (with a note or without), {} when it takes it.
 	function checkValue(d, value)
 	{
 		var v = value.trim();
 		var number = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?/;
 		var isNumber = number.test(v);
 		var n = isNumber ? parseFloat(v.match(number)[0]) : 0;
-		var mn = bound(d.mn);
-		var mx = bound(d.mx);
 		var whole = /^[-+]?\d+$/.test(v);
+		var lim, patched, stock, cod2x, result;
 
 		switch (d.t)
 		{
@@ -291,24 +296,46 @@
 				return {};
 			case "int":
 			case "float":
+				if (isNumber && d.t === "int" && !whole)
+				{
+					n = parseInt(v, 10) || 0;   // atoi: ".5" is 0
+				}
+				// CoD2x patches a few ranges (cl_maxpackets up to 125): a value may fit one build only
+				lim = window.COD2_UI.limits(d.mn, d.mx);
+				patched = cod2xLimits(d);
+				stock = inRange(n, lim);
+				cod2x = patched === null ? stock : inRange(n, patched);
 				if (!isNumber)
 				{
 					return { problem: "\"" + v + "\" is not a number; the game reads it as 0" +
-						((mn !== null && 0 < mn) || (mx !== null && 0 > mx) ? ", which is out of range, so it is rejected." : ".") };
+						(stock && cod2x ? "." : !stock && !cod2x ? ", which is out of range, so it is rejected."
+							: ", which only " + (stock ? "stock 1.3" : "CoD2x") + " takes (the other rejects it as out of range).") };
+				}
+				if (!stock && !cod2x)
+				{
+					return { problem: n + " is out of range (" + rangeText(lim) + (patched === null ? "" : "; CoD2x: " + rangeText(patched)) +
+						"); the game rejects it and keeps the old value." };
+				}
+				result = {};
+				if (stock !== cod2x)
+				{
+					result.build = d.n + ": " + n + " is " + (cod2x
+						? "out of the stock 1.3 range (" + rangeText(lim) + ") but in CoD2x's (" + rangeText(patched) +
+							"): CoD2x takes it, stock 1.3 rejects it and keeps the old value."
+						: "in the stock 1.3 range (" + rangeText(lim) + ") but out of CoD2x's (" + rangeText(patched) +
+							"): stock 1.3 takes it, CoD2x rejects it and keeps the old value.");
 				}
 				if (d.t === "int" && !whole)
 				{
-					n = parseInt(v, 10);
+					result.note = d.n + ": the game reads \"" + v + "\" as " + n + "; it takes whole numbers only.";
 				}
-				if ((mn !== null && n < mn) || (mx !== null && n > mx))
+				else if (d.t === "float" && v.match(number)[0] !== v)
 				{
-					return { problem: n + " is out of range (" + rangeText(d) + "); the game rejects it and keeps the old value." };
+					// atof stops at the first character that is no part of a number ("1,5" is 1)
+					result.note = d.n + ": the game reads \"" + v + "\" as " + n + "; it stops at \"" +
+						v.charAt(v.match(number)[0].length) + "\".";
 				}
-				if (d.t === "int" && !whole)
-				{
-					return { note: d.n + ": the game reads \"" + v + "\" as " + n + "; it takes whole numbers only." };
-				}
-				return {};
+				return result;
 			case "enum":
 				var choices = d.v || [];
 				if (choices.length === 0)
@@ -425,18 +452,17 @@
 		return prev[b.length];
 	}
 
-	function keyProblem(key)
+	// What is wrong with a key of bind or unbind, or null (the check itself: js/cod2/ui.js).
+	function keyProblem(key, command)
 	{
-		if (key.length === 1)
+		var problem = window.COD2_UI.keyProblem(key);
+		if (problem === "nonascii")
 		{
-			return null;
+			var named = window.COD2_UI.keyName(key);
+			return "\"" + key + "\" is no key the game knows by its character" + (named ? " (its name is " + named + ")" : "") +
+				", so the " + command + " does nothing.";
 		}
-		// "0x" and two hex digits, lower case as the game reads them (Key_StringToKeynum)
-		if (/^0x[0-9a-f]{2}$/.test(key) || keyNames[key.toUpperCase()])
-		{
-			return null;
-		}
-		return "\"" + key + "\" is not a key name, so the bind does nothing.";
+		return problem ? "\"" + key + "\" is not a key name, so the " + command + " does nothing." : null;
 	}
 
 	// loc: { line, cmd }, the line and which of its commands (0 on).
@@ -479,9 +505,16 @@
 				add(loc, "value", d.n + ": " + result.problem);
 				takesIt = !/rejects/.test(result.problem);
 			}
-			else if (result.note)
+			else
 			{
-				add(loc, "note", result.note);
+				if (result.build)
+				{
+					add(loc, "info", result.build);
+				}
+				if (result.note)
+				{
+					add(loc, "note", result.note);
+				}
 			}
 		}
 
@@ -494,8 +527,17 @@
 		}
 		else if (type === "Read-only" || type === "Write-protected")
 		{
-			add(loc, "locked", d.n + " is " + (type === "Read-only" ? "read-only" : "write-protected") +
-				": the game ignores this. " + (p[1] || ""), p[2]);
+			var locked = d.n + " is " + (type === "Read-only" ? "read-only" : "write-protected") + ": the game ignores this";
+			if (d.f !== undefined && (d.f & 0x1))
+			{
+				// saved (flag 0x1): the game writes the line into config_mp.cfg itself
+				add(loc, "info", locked + ", and writes the line into the config itself (the dvar is saved), so it does no harm. " +
+					(p[1] || ""), p[2]);
+			}
+			else
+			{
+				add(loc, "locked", locked + ". " + (p[1] || ""), p[2]);
+			}
 			takesIt = false;
 		}
 
@@ -557,7 +599,7 @@
 				add(loc, "syntax", "bind without a key.");
 				return;
 			}
-			var keyIssue = keyProblem(tokens[1]);
+			var keyIssue = keyProblem(tokens[1], "bind");
 			if (keyIssue)
 			{
 				add(loc, "syntax", keyIssue);
@@ -579,7 +621,7 @@
 
 		if (lower === "unbind" && tokens.length > 1)
 		{
-			var issue = keyProblem(tokens[1]);
+			var issue = keyProblem(tokens[1], "unbind");
 			if (issue)
 			{
 				add(loc, "syntax", issue);
@@ -635,6 +677,13 @@
 			{
 				add(at, "syntax", "\"" + command.text.trim() + "\" runs: it follows a //, but the ; before it ends the comment" +
 					(inBind ? " in what the key runs." : "."));
+			}
+			if (command.openQuote)
+			{
+				// Cmd_TokenizeString: the word runs to the end of the line, a ; and a // included
+				var word = command.argv[command.argv.length - 1];
+				add(at, "syntax", "A \" is not closed" + (inBind ? " in what the key runs" : "") +
+					": the game reads the rest of the line as one word, \"" + (word.length > 60 ? word.slice(0, 60) + "…" : word) + "\".");
 			}
 			checkCommand(at, command.argv, seen, inBind);
 		});
@@ -725,7 +774,7 @@
 			lineButton.setAttribute("data-line", String(f.line));
 			lineButton.title = "Show this line in the config";
 			head.appendChild(lineButton);
-			head.appendChild(el("span", c.id === "cheat" ? "d2-cheat" : "dv-tag" + (c.tone === "red" ? " k2-tag-red" : ""), c.label));
+			head.appendChild(el("span", c.id === "cheat" ? "dt-cheat" : "dv-tag" + (c.tone === "red" ? " k2-tag-red" : ""), c.label));
 			item.appendChild(head);
 			item.appendChild(el("code", "k2-source", source.trim()));
 			item.appendChild(el("p", "k2-message", f.message));
@@ -838,14 +887,7 @@
 	{
 		// CoD2 reads a config as Windows-1252 bytes, as it was loaded
 		var out = window.UI.configBlob(cleaned(), "windows-1252");
-		var url = URL.createObjectURL(out.blob);
-		var a = document.createElement("a");
-		a.href = url;
-		a.download = fileName.replace(/\.[^.]*$/, "") + "_checked.cfg";
-		document.body.appendChild(a);
-		a.click();
-		a.remove();
-		window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+		window.COD2_UI.saveBlob(out.blob, fileName.replace(/\.[^.]*$/, "") + "_checked.cfg");
 		if (out.lost > 0)
 		{
 			setHint(out.lost + " character(s) CoD2 cannot read (not in Windows-1252) were written as ?.", true);
@@ -875,7 +917,6 @@
 			commands[name.toLowerCase()] = true;
 			commandNames.push(name);
 		});
-		window.COD2_NAMES.keys.names.forEach(function (name) { keyNames[name.toUpperCase()] = true; });
 
 		resultBox = document.getElementById("k2-results");
 		summaryBox = document.getElementById("k2-summary");
@@ -938,6 +979,11 @@
 				file.value = "";
 				update();
 				setHint("Loaded " + f.name + " — it stays in your browser.");
+			};
+			reader.onerror = function ()
+			{
+				file.value = "";
+				setHint("Could not read " + f.name + ".", true);
 			};
 			reader.readAsText(f, "windows-1252");
 		});

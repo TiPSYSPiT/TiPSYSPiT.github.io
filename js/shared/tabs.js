@@ -26,13 +26,24 @@
  * for that.
  *
  * A tab's own scripts (its entry's scripts) load the first time it is shown,
- * through js/shared/loader.js; see "the tabs' scripts" below.
+ * through js/shared/loader.js; see "the tabs' scripts" below. If they cannot
+ * be loaded, the panel says so, with a button to try again.
  */
 (function ()
 {
 	"use strict";
 
-	var el = window.UI.el;
+	// (not window.UI.el: the navigation must also stand when js/shared/ui.js
+	// could not be loaded, to say so and to try again)
+	function el(tag, className)
+	{
+		var node = document.createElement(tag);
+		node.className = className;
+		return node;
+	}
+
+	var UI_SCRIPT = "js/shared/ui.js";      // what every tool needs, loaded by index.html
+	var FAILED_TEXT = "This tool could not be loaded. Check your connection, then try again.";
 
 	var GAMES = window.GAMES || [];
 	var switchBox = document.getElementById("game-switch");
@@ -73,7 +84,7 @@
 		{
 			openGame(cfg.id, false);
 		});
-		button.addEventListener("pointerenter", function () { loadScripts(game.current); });
+		button.addEventListener("pointerenter", function () { fetchScripts(game.current); });
 		switchBox.appendChild(button);
 		game.button = button;
 
@@ -98,8 +109,9 @@
 				writeHash(false);
 			});
 			// a head start: fetch the tab's scripts when it is about to be picked
-			tab.addEventListener("pointerenter", function () { loadScripts(entry); });
-			tab.addEventListener("focus", function () { loadScripts(entry); });
+			// (they only run once it is picked)
+			tab.addEventListener("pointerenter", function () { fetchScripts(entry); });
+			tab.addEventListener("focus", function () { fetchScripts(entry); });
 			list.appendChild(tab);
 			game.tabs.push(tab);
 		});
@@ -134,7 +146,8 @@
 		var tabs = game.cfg.tabs;
 		for (var i = 0; i < tabs.length; i++)
 		{
-			if (tabs[i].slug === slug)
+			// (aliases: a tab's earlier names in the URL; such a link is rewritten)
+			if (tabs[i].slug === slug || (tabs[i].aliases && tabs[i].aliases.indexOf(slug) !== -1))
 			{
 				return tabs[i];
 			}
@@ -277,16 +290,18 @@
 
 	/* ---------- the tabs' scripts ---------- */
 
-	// A tab's scripts (entry.scripts, see games.js) load the first time it is
-	// shown, or earlier when the pointer or the keyboard focus reaches its
-	// button. Tools set themselves up when their script runs, as they did when
-	// index.html loaded them all. While the shown tab's scripts load, the page
-	// has the class "tab-loading": style.css keeps the panel's content (all but
-	// its intro) and the footer invisible meanwhile, so they appear once, in
-	// place, instead of jumping while the tool builds them.
+	// A tab's scripts (entry.scripts, see games.js) load and run the first time
+	// it is shown. When the pointer or the keyboard focus reaches its button
+	// they are fetched ahead, but not run. Tools set themselves up when their
+	// script runs, as they did when index.html loaded them all. While the shown
+	// tab's scripts load, the page has the class "tab-loading": style.css keeps
+	// the panel's content (all but its intro) and the footer invisible
+	// meanwhile, so they appear once, in place, instead of jumping while the
+	// tool builds them. If a script cannot be loaded, the panel stays that way
+	// and says so under its intro, with a button that asks for the scripts
+	// again; picking the tab again does the same.
 	var shownEntry = null;
-	var scriptsDone = {};        // panel id -> true once its scripts have run (or failed)
-	var scriptsAsked = {};       // panel id -> true once they are requested
+	var scriptsState = {};       // panel id -> "loading" | "done" | "failed"
 
 	function afterParse(callback)
 	{
@@ -302,32 +317,117 @@
 
 	function markLoading()
 	{
-		root.classList.toggle("tab-loading", shownEntry !== null && scriptsDone[shownEntry.panel] !== true);
+		root.classList.toggle("tab-loading", shownEntry !== null && scriptsState[shownEntry.panel] !== "done");
+	}
+
+	// The tools all use js/shared/ui.js; if index.html could not load it, it
+	// goes first, so no tool runs without it.
+	function scriptsOf(entry)
+	{
+		var urls = entry.scripts || [];
+		return urls.length > 0 && !window.UI ? [UI_SCRIPT].concat(urls) : urls;
+	}
+
+	function fetchScripts(entry)
+	{
+		if (window.Loader && scriptsState[entry.panel] === undefined)
+		{
+			window.Loader.fetch(scriptsOf(entry));
+		}
+	}
+
+	// The message of a panel whose scripts failed: "failed" shows it with its
+	// button, "loading" keeps it while the button's try runs, "done" removes it.
+	function showFailure(entry, state)
+	{
+		var panel = document.getElementById(entry.panel);
+		if (panel === null)
+		{
+			return;
+		}
+		var box = null;
+		for (var i = 0; i < panel.children.length; i++)
+		{
+			if (panel.children[i].className === "tab-error")
+			{
+				box = panel.children[i];
+			}
+		}
+		if (state === "done" || (state === "loading" && box === null))
+		{
+			if (box !== null)
+			{
+				// the focus stays in the panel when the button it was on goes
+				var hadFocus = box.contains(document.activeElement);
+				panel.removeChild(box);
+				if (hadFocus)
+				{
+					panel.focus();
+				}
+			}
+			return;
+		}
+		if (box === null)
+		{
+			box = el("div", "tab-error");
+			box.setAttribute("role", "alert");
+			box.appendChild(el("span", "tab-error-text"));
+			var retry = el("button", "btn btn-sm");
+			retry.type = "button";
+			retry.addEventListener("click", function ()
+			{
+				if (!window.Loader)
+				{
+					window.location.reload();       // the loader itself is missing
+					return;
+				}
+				loadScripts(entry);
+				markLoading();
+			});
+			box.appendChild(retry);
+			// under the intro, the one part of a loading panel that shows
+			var lede = panel.firstElementChild;
+			panel.insertBefore(box, lede !== null && lede.className === "lede" ? lede.nextSibling : lede);
+		}
+		var failed = state === "failed";
+		box.firstChild.textContent = failed ? FAILED_TEXT : "Loading…";
+		box.lastChild.textContent = "Retry";
+		box.lastChild.disabled = !failed;
 	}
 
 	function loadScripts(entry)
 	{
-		var urls = entry.scripts || [];
-		if (urls.length === 0 || !window.Loader)
+		var urls = scriptsOf(entry);
+		if (urls.length === 0)
 		{
-			scriptsDone[entry.panel] = true;
+			scriptsState[entry.panel] = "done";
 			return;
 		}
-		if (scriptsAsked[entry.panel])
+		if (scriptsState[entry.panel] === "loading" || scriptsState[entry.panel] === "done")
 		{
 			return;
 		}
-		scriptsAsked[entry.panel] = true;
-		window.Loader.load(urls, function ()
+		scriptsState[entry.panel] = "loading";
+
+		var finish = function (ok)
 		{
 			// A tool that ran before the panels were parsed sets itself up on
 			// DOMContentLoaded; its listener comes first, so this runs after.
 			afterParse(function ()
 			{
-				scriptsDone[entry.panel] = true;
+				scriptsState[entry.panel] = ok ? "done" : "failed";
+				showFailure(entry, scriptsState[entry.panel]);
 				markLoading();
 			});
-		});
+		};
+
+		afterParse(function () { showFailure(entry, "loading"); });
+		if (!window.Loader)
+		{
+			finish(false);
+			return;
+		}
+		window.Loader.load(urls, finish);
 	}
 
 	function select(gameId, entry, moveFocus)
